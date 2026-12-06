@@ -19,11 +19,12 @@ What the code reads, and so must be right:
 
 - `season` — the season of the map.
 - `lengths.centerline.metres` — the lap the survey is stretched to and the geometry is checked against.
-- `lines.intermediate1.metres` and `lines.intermediate2.metres` — both or neither: both imply the three stretches written as the geometry's `sectors`; neither leaves the circuit publishing no lines.
+- `lines.intermediate1.metres`, `lines.intermediate2.metres` and on — two or more imply the stretches written as the geometry's `sectors`: three from i1 and i2, as an F1-style map times its lap, and one more for every line numbered after them (Suzuka's `intermediate3`, for the four sectors Japan's national series time it in); one or none leaves the circuit publishing no lines, and a line numbered past one left out is refused.
 
 Every figure is written twice, as `metres` and as the map printed it.
 Before going on, check by hand what no reader checks: each `printed` figure reads as its `metres`, and Lap by Pits comes back from the centreline, Pit In, Pit Out and the pit lane — a miss is recorded in the README, not corrected.
-The lines' order is checked: a spec whose lines do not run 0 < i1 < i2 < centreline is refused.
+The lines' order is checked: a spec whose lines do not run 0 < i1 < i2 < … < centreline is refused.
+Where a map prints its sectors' lengths rather than its lines' distances, as Suzuka's course guide does, each line is the sum of the lengths before it, kept with the names it sums (`sums`), and the lengths themselves are kept, printed, on the `sectors` they measure.
 
 ## 2. Probe before authoring
 

@@ -323,9 +323,40 @@ pub mod Circuit {
         survey = "The Autodromo Internazionale Enzo e Dino Ferrari"
     }
 
+    /// Suzuka, timed as Japan's national series time it: four sectors, where an F1 map
+    /// gives three. The relation `284570` lists its 40 lap ways under no role at all and
+    /// names one way `pit_lane`; it tags no node at any line, so the lap is turned at the
+    /// authored place. Its chicane is the four-wheel one, which is the 5,807 m lap the
+    /// circuit publishes; the lap of its ways stands 5,806.5 m.
+    ///
+    /// That place is the finish line of the circuit's November 2026 course guide, which
+    /// gives it no degrees: the guide's sector map, laid over the survey at 1.4 m a pixel,
+    /// draws its finish line here, and draws the Sector 1 and Sector 2 lines 15 m past and
+    /// 14 m short of the 1,658 m and 2,594 m its printed sector lengths put them at; the
+    /// place is good to some 20 m. Its Sector 3 line is drawn 111 m past the 4,724 m the
+    /// printed lengths put it at, where the guide's words put it — 200 m before 130R — so
+    /// the printed lengths and the drawing disagree there, and the spec keeps the lengths.
+    /// The guide's main map draws its Start some 180 m after this line, and its kilometre
+    /// boards and elevation profile measure from a point some 300 m after it; neither is
+    /// the line the sectors are timed from.
+    ///
+    /// Its heights are the GSI's, as Fuji's are.
+    def suzuka(): Circuit = {
+        relation = Some(284570i64),
+        box      = None,
+        pit      = None,
+        bypassed = None,
+        word     = "suzuka",
+        timedFrom = "",
+        timingLine = Some({place = {lon = 136.538549, lat = 34.845075}, within = Some(25.0)}),
+        elevation = Some(Elevation.Source.GsiDem),
+        file   = "geometry/suzuka.geojson",
+        survey = "The Suzuka Circuit"
+    }
+
     /// The circuits there are, in the order a run over all of them walks them.
     pub def circuits(): List[Circuit] =
-        cota() :: leMans() :: barcelona() :: monza() :: fuji() :: spa() :: saoPaulo() :: imola() :: Nil
+        cota() :: leMans() :: barcelona() :: monza() :: fuji() :: spa() :: saoPaulo() :: imola() :: suzuka() :: Nil
 
     /// A circuit by the word a consumer draws it by — the word its directory and its kept
     /// files are named by too.
@@ -340,7 +371,10 @@ pub mod Circuit {
         keptIn(circuit, specName())
 
     /// A spec read: the centreline is the lap, and the intermediate lines, where the
-    /// map gives both, imply the three stretches. Lines out of order are refused.
+    /// map gives two or more, imply the stretches between them — three from `intermediate1`
+    /// and `intermediate2`, as an F1-style map times its lap, and one more for every line
+    /// numbered after them, as Japan's national series time Suzuka in four. A line numbered
+    /// past one the spec leaves out, and lines out of order, are refused.
     /// A stretch is the difference of two printed distances, and is held to the hundredth
     /// of a metre the most precise map prints, so that it is written as the map prints it
     /// and not as the double the subtraction left.
@@ -351,21 +385,47 @@ pub mod Circuit {
                 forM(
                     season <- wholeAt("season" :: Nil, json);
                     lap    <- metresAt("lengths" :: "centerline" :: "metres" :: Nil, json);
-                    i1     <- optionalMetresAt("lines" :: "intermediate1" :: "metres" :: Nil, json);
-                    i2     <- optionalMetresAt("lines" :: "intermediate2" :: "metres" :: Nil, json);
-                    _      <- inOrder(lap, List.filterMap(identity, i1 :: i2 :: Nil))
+                    lines  <- intermediates(json);
+                    _      <- inOrder(lap, lines)
                 ) yield {
                     lap = lap,
-                    published = match (i1, i2) {
-                        case (Some(first), Some(second)) =>
+                    published =
+                        if (List.length(lines) < 2)
+                            None
+                        else
                             Some({
                                 source = "the ${season} circuit map",
-                                stretches = List.map(hundredth, first :: (second - first) :: (lap - second) :: Nil)
+                                stretches = List.map(hundredth, between(0.0 :: List.append(lines, lap :: Nil)))
                             })
-                        case _ => None
-                    }
                 }
         }
+
+    /// The most intermediate lines a spec is read for. No map timed here draws more than
+    /// three, and a numbered line past this one is refused rather than left unread.
+    def mostIntermediates(): Int32 = 9
+
+    /// The spec's intermediate lines, `intermediate1` onwards, in the order they are
+    /// numbered. A line numbered past a missing one is a gap in the spec, not a map
+    /// timing fewer lines, and is refused.
+    def intermediates(json: Json): Result[String, List[Float64]] =
+        let path = n -> "lines" :: "intermediate${n}" :: "metres" :: Nil;
+        List.range(1, mostIntermediates() + 2)
+            |> List.map(n -> optionalMetresAt(path(n), json))
+            |> List.sequence
+            |> Result.flatMap(found -> {
+                let lines = found |> List.takeWhile(o -> not Option.isEmpty(o)) |> List.filterMap(identity);
+                let named = List.length(lines);
+                if (named > mostIntermediates())
+                    Err("the spec names more than ${mostIntermediates()} intermediate lines")
+                else if (List.exists(o -> not Option.isEmpty(o), List.drop(named, found)))
+                    Err("the spec names a line past lines.intermediate${named + 1}, which it leaves out")
+                else
+                    Ok(lines)
+            })
+
+    /// The distances between each line and the next.
+    def between(stops: List[Float64]): List[Float64] =
+        List.zip(stops, List.drop(1, stops)) |> List.map(pair -> match pair { case (one, next) => next - one })
 
     /// The lines a record places stand in the order a car reaches them, all of them before the
     /// finish line closes the lap: a survey laid from lines out of order fails nowhere else.
