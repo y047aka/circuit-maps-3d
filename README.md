@@ -24,6 +24,7 @@ Each circuit's inputs — the spec the geometry was laid from, and the evidence 
 | `circuits/<word>/overpass.json` | the Overpass answer the geometry was written from, kept by `--fetch`; |
 | `circuits/<word>/elevation.json` | the heights its places were sampled at, kept by `elevation --fetch`. |
 | `src/`, `test/` | The pipeline, a Flix project (`flix.toml`). |
+| `viewer/` | The viewer: an Elm SPA, bundled by Vite, that draws every circuit in 3D for review (below). The only npm project: it owns `package.json` and `pnpm-lock.yaml`. |
 | `docs/adding-a-circuit.md` | The steps of adding a circuit, or taking a newer map for one. |
 
 ## Using the data
@@ -67,6 +68,8 @@ All commands run through the Nix flake, from anywhere in the checkout; paths res
 | `nix run .#geometry -- probe <lat>,<lon> [--radius <km>]` | Ask OpenStreetMap what relations stand at a place, before a circuit has a config |
 | `nix run .#test` | `flix test` — readings off fixtures, no network, no files written — then `test/check-sources.mjs` |
 | `nix run .#fence` | `survey` over every kept answer, then `regenerate`; what CI runs |
+| `nix run .#viewer -- [--base <ref>] [<Vite's flags>]` | The viewer's Vite dev server: the working tree's circuits in 3D at `http://127.0.0.1:8000/` |
+| `nix run .#viewer-build -- [--base <ref>]` | Type-check the viewer and build it, the circuits as they stand included, into `viewer/dist/` |
 
 Each module's header says what it reads and refuses; what follows is what crosses them.
 
@@ -121,6 +124,19 @@ A height there is the median of the ground returns within 1 m of the place, or 1
 **The samples are keyed by the degrees they were asked at.** An answer re-fetched with any node moved leaves that place unsampled, and the survey and the fence refuse the circuit until `elevation <word> --fetch` samples it again; re-fetching an answer and re-sampling it are one change.
 
 **Sampling a circuit adds points to its drawing**: a crest or a dip on a line straight on the plan is a point the thinning keeps.
+
+## The viewer
+
+`viewer/` is an Elm app bundled by Vite (`vite-plugin-elm`), laid out as elm-motorsport-analysis's `app/` is. `nix run .#viewer` installs its packages (`pnpm install --frozen-lockfile`) and starts Vite's dev server over the working tree: every `geometry/<word>.geojson` and `circuits/<word>/` there is listed, read again on every request, so a geometry rewritten by `survey --write` is looked at by reloading the page.
+`nix run .#viewer-build` writes the bundle into `viewer/dist/` with those files as they stand then — `circuits.json`, `geometry/`, `circuits/<word>/spec.json` and, with `--base`, `base/` — so it is a static site that needs no server of its own (`pnpm -C viewer preview` serves it).
+The circuit is named by the URL's fragment (`#le_mans`).
+
+- **The drawing** is elm-motorsport-analysis's `Motorsport.Chart.Tracker3d` ported without the race: the lap raised on its heights, seen through a perspective camera, projected through the file's own `frame` with the same `Geodesy`/`Shape`/`Relief` a consumer uses. Drag to turn, right- or shift-drag to pan, scroll to zoom; the heights can be drawn up to ten times over.
+- **Over it**: the sectors in the spec's colours, every line the spec places, the pit lane, every surveyed point, arrows that say which way the lap runs, and a cursor round the lap shared with the height profile below.
+- **The checks** in the sidebar read the file against this README's profile and against its spec — metres, closure, lap length, sectors against i1/i2, heights per point, the `direction` against the way the line actually runs, the steepest gradient over 20 m, the widest gap between points, whether the pit lane meets the lap. They are questions for a reviewer, not the fence: `src/Geometry.flix` and `nix run .#fence` are what refuse.
+- **`--base <ref>`** draws the geometry as that ref holds it (`git show`) beside the working tree's, dashed orange, in the 3D drawing and the profile — `--base main` on a branch that moves a circuit shows what moved. `diff` measures the move; this shows it.
+
+`viewer/data.ts` is the one reading of those files, behind both the dev server and the build (`vite.config.ts`'s `circuit-data` plugin): it answers only those paths and only for a word of `[a-z0-9_]`, and the dev server listens on 127.0.0.1 alone. `--base` reaches Vite as `VIEWER_BASE`.
 
 ## The probe, and OpenStreetMap's answers
 

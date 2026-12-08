@@ -95,6 +95,10 @@ These freeze the inventory, so a new circuit fails each by name until it joins:
 | `nix run .#geometry -- survey <word>` | byte fence: the published file must come back identical, run with **no** `--write` |
 | `nix run .#fence` | the byte fence over every circuit, then the property fence — a new circuit must not move another |
 
+Then look at it: `nix run .#viewer -- --base main` and open the circuit (`http://127.0.0.1:8000/#<word>`).
+Read the sidebar's checks, then the drawing against the series' map: the lines laid where the map draws them, the lap running the way the arrows say, the pit lane joining where it should, and the height profile free of spikes.
+A circuit already published is drawn beside its `main` geometry, so a newer survey shows what moved.
+
 Then release (tag) the change, and draw it consumer-side: in elm-motorsport-analysis that is the circuit's word on its wire enum, a `Layout` module, and an arm in `Shared.drawingFor`.
 
 ## A newer map for a circuit already here

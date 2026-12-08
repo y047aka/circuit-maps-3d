@@ -30,3 +30,7 @@ jobs:
       # The byte fence over every kept answer, never with `--write`.
       - name: Every kept answer reproduces the published geometry
         run: nix run .#fence
+      # The viewer is built, not served: a change that breaks its Elm or its
+      # TypeScript fails here.
+      - name: The viewer builds
+        run: nix run .#viewer-build

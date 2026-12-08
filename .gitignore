@@ -6,3 +6,4 @@ build/
 lib/
 .db/
 crash_report_*.txt
+elm-stuff/
