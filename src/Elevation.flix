@@ -10,6 +10,9 @@
 /// spells them. An answer re-fetched with a node moved leaves that node unsampled, and the
 /// survey refuses the circuit by name rather than drawing the old height at the new place.
 ///
+/// Asking a source is an effect, `Heights`, answered by `runWithSources` alone: a function
+/// typed without it reaches no source.
+///
 ///     nix run .#geometry -- elevation <circuit> [--fetch]
 pub mod Elevation {
 
@@ -181,9 +184,9 @@ pub mod Elevation {
 
     /// The kept samples' text, or nothing where the circuit keeps none: a circuit with no
     /// samples is drawn without heights, which is not a failure.
-    pub def keptText(circuit: Circuit): Result[String, Option[String]] \ IO =
+    pub def keptText(circuit: Circuit): Result[String, Option[String]] \ Store.Reading =
         let path = Circuit.keptElevation(circuit);
-        match Util.Files.exists(path) {
+        match Store.Reading.exists(path) {
             case Err(problem) => Err("${path}: ${problem}")
             case Ok(false)    => Ok(None)
             case Ok(true)     => Cli.Errors.readFile(path) |> Result.mapErr(problem -> "${problem}") |> Result.map(text -> Some(text))
@@ -243,9 +246,23 @@ pub mod Elevation {
 
     // ---------------------------------------------------------------- the asking
 
+    /// Asking a source the heights of some places.
+    pub eff Heights {
+        def sample(source: Source, places: List[Place]): Result[String, List[Sample]]
+    }
+
+    /// `Heights` answered by the sources themselves, every request of one run on the pace
+    /// `Service.paced` keeps.
+    pub def runWithSources(f: Unit -> a \ ef): a \ (ef - Heights - Net.Https.Https) + { IO, Clock } =
+        Service.paced(() ->
+            run { f() } with handler Heights {
+                def sample(source, places, k) = k(ask(source, places))
+            }
+        )
+
     /// Every place asked of the circuit's source.
-    def ask(source: Source, places: List[Place]): Result[String, List[Sample]] \ { IO, Clock } =
-        Service.paced(() -> match source {
+    def ask(source: Source, places: List[Place]): Result[String, List[Sample]] \ { IO, Net.Https.Https } =
+        match source {
             case Source.Usgs3dep         => Elevation.ArcGis.sample(datasetOf(source)#service, "USGS 3DEP", places)
             case Source.LombardiaDtm5    => Elevation.ArcGis.sample(datasetOf(source)#service, "Lombardia DTM 5x5", places)
             case Source.IgnLidarHd       => Elevation.Geopf.sample(places)
@@ -254,7 +271,7 @@ pub mod Elevation {
             case Source.WalloniaMnt      => Elevation.Wallonie.sample(places)
             case Source.EmiliaRomagnaDtm => Elevation.ArcGis.sample(datasetOf(source)#service, "RER DTM 2022", places)
             case Source.PmspLidar2017    => Elevation.Pmsp.sample(places)
-        })
+        }
 
     /// How many times a request is asked before the run gives up: a source answers 504
     /// for minutes at a time.
@@ -327,7 +344,7 @@ pub mod Elevation {
             optionDescrs()
         )
 
-    pub def exitCode(args: List[String]): Int32 \ { IO, Clock, Console } =
+    pub def exitCode(args: List[String]): Int32 \ { Store.Reading, Store.Keeping, Heights, Console } =
         Cli.Args.comeTo(arguments(args), asking)
 
     pub def arguments(args: List[String]): Cli.Args.Parsed[Request] =
@@ -336,7 +353,7 @@ pub mod Elevation {
     /// The kept answer surveyed, then its places asked of the source and kept, or the
     /// kept samples laid against the survey. Samples that no longer cover the survey are
     /// the answer a run without `--fetch` is asked for, said at 1.
-    def asking(asked: Request): Outcome \ { IO, Clock } =
+    def asking(asked: Request): Outcome \ { Store.Reading, Store.Keeping, Heights } =
         let circuit = asked#circuit;
         match keptInputs(circuit) {
             case Err(problem) => Outcome.Failed("${circuit#word}: ${problem}")
@@ -347,20 +364,24 @@ pub mod Elevation {
                         case Ok(lines)    => Outcome.Done(lines)
                     }
                 else
-                    match keptText(circuit) {
-                        case Err(problem) => Outcome.Failed(problem)
-                        case Ok(None)     => Outcome.Done("${circuit#word}: no kept elevation yet — asking a source is `--fetch`'s" :: Nil)
-                        case Ok(Some(heights)) =>
-                            match Survey.geometry(text, Some(heights), circuit, figures) {
-                                case Err(problem)    => Outcome.Verdict("${circuit#word}: ${problem}" :: Nil)
-                                case Ok(surveyed)    => Outcome.Done(described(circuit, surveyed#geometry))
-                            }
-                    }
+                    covered(circuit, text, figures)
+        }
+
+    /// Whether the kept samples still cover the kept answer: read off the disk alone.
+    def covered(circuit: Circuit, text: String, figures: Circuit.Figures): Outcome \ Store.Reading =
+        match keptText(circuit) {
+            case Err(problem) => Outcome.Failed(problem)
+            case Ok(None)     => Outcome.Done("${circuit#word}: no kept elevation yet — asking a source is `--fetch`'s" :: Nil)
+            case Ok(Some(heights)) =>
+                match Survey.geometry(text, Some(heights), circuit, figures) {
+                    case Err(problem)    => Outcome.Verdict("${circuit#word}: ${problem}" :: Nil)
+                    case Ok(surveyed)    => Outcome.Done(described(circuit, surveyed#geometry))
+                }
         }
 
     /// The kept answer and the map's figures, which every survey of the circuit is laid
     /// from.
-    def keptInputs(circuit: Circuit): Result[String, (String, Circuit.Figures)] \ IO =
+    def keptInputs(circuit: Circuit): Result[String, (String, Circuit.Figures)] \ Store.Reading =
         forM(
             figures <- Spec.read(circuit);
             text    <- Cli.Errors.readFile(Circuit.keptAnswer(circuit)) |> Result.mapErr(problem -> "${problem}")
@@ -368,15 +389,15 @@ pub mod Elevation {
 
     /// The places the answer surveyed with no heights keeps are what is sampled; then the
     /// answer is surveyed again with them, as the survey and the fence will survey it.
-    def fetched(circuit: Circuit, text: String, figures: Circuit.Figures): Result[String, List[String]] \ { IO, Clock } =
+    def fetched(circuit: Circuit, text: String, figures: Circuit.Figures): Result[String, List[String]] \ { Heights, Store.Keeping } =
         match circuit#elevation {
             case None => Err("no elevation source is authored for this circuit")
             case Some(source) =>
                 let dataset = datasetOf(source);
                 forM(
                     plain    <- Survey.geometry(text, None, circuit, figures);
-                    samples  <- ask(source, placesOf(plain#answer, plain#geometry));
-                    _        <- Cli.Errors.writeFile(Circuit.keptElevation(circuit), written(dataset, samples)) |> Result.mapErr(problem -> "${problem}");
+                    samples  <- Heights.sample(source, placesOf(plain#answer, plain#geometry));
+                    _        <- Cli.Errors.keepFile(Circuit.keptElevation(circuit), written(dataset, samples)) |> Result.mapErr(problem -> "${problem}");
                     surveyed <- Survey.geometry(text, Some(written(dataset, samples)), circuit, figures)
                 ) yield
                     "${circuit#word}: kept ${List.length(samples)} heights from ${dataset#name} at ${Circuit.keptElevation(circuit)}"

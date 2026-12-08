@@ -167,7 +167,7 @@ The circuit is named by the URL's fragment (`#le_mans`).
 
 **The pipeline runs from a kept jar, not `flix run`.** `nix run .#geometry` and `.#fence` compile the pipeline once, with `flix build-fatjar`, and keep the jar under `${XDG_CACHE_HOME:-~/.cache}/circuit-maps-3d/`, named by a digest of the Flix that built it, every `.flix` under `src/`, `flix.toml` and `packages.lock`; a run whose sources match a kept jar starts it at once, and one whose sources changed compiles a new one first. `flix run` compiles on every run, some 10 s, where the kept jar answers in under one; the fence went from some 110 s to some 10. A compile that fails stops the run on stderr at 1, as `Failed` does, rather than running an older jar. `nix run .#test` still compiles through `flix test`.
 
-**A file that will not read is a failure, not an absence.** `Util/Files.flix`'s `exists` and `isDirectory` answer a stat that answers nothing as a failure rather than `false`: an unreadable kept answer must not read as a circuit "not surveyed yet", nor an unlistable published directory as a warning with nothing to say, both of which would exit 0. `test/check-sources.mjs` holds that shape, because no test here meets a file.
+**A file that will not read is a failure, not an absence.** `Util/Files.flix`'s `exists` and `isDirectory`, which `Store.Reading` answers with, answer a stat that answers nothing as a failure rather than `false`: an unreadable kept answer must not read as a circuit "not surveyed yet", nor an unlistable published directory as a warning with nothing to say, both of which would exit 0. `test/check-sources.mjs` holds that shape, because no test here meets a file.
 
 **The repository's layout is said once, in `Circuit.flix`**: the input directory, the published directory and the names a circuit's directory keeps its inputs under. The warning listing kept files that answer no circuit reads those functions; a name spelled again beside a writer is a directory the warning stops calling out. `TestCircuit` holds a circuit's geometry path to its word.
 
@@ -175,4 +175,17 @@ The circuit is named by the URL's fragment (`#le_mans`).
 `--help` is a value in `Parsed`, so `TestUsage.flix` asserts which answer a run of tokens comes to without running anything.
 
 Every tool is the asking and the reading of an answer; the asking stays in the command, and the reading sits in a module that opens nothing, so `nix run .#test` hands it a fixture.
+
+**What a function reaches is in its type.** Touching a file and asking a network are effects of the project's own, each with one handler, and `Main.flix` runs every command under all of them:
+
+| Effect | What it is | Handled by |
+| --- | --- | --- |
+| `Store.Reading` | reading a file, listing a directory, asking whether a path holds either | the filesystem |
+| `Store.Keeping` | writing evidence a later run reads: a kept answer, kept heights | the filesystem |
+| `Store.Publishing` | writing a geometry, and only under `geometry/` | the filesystem, which refuses any other path |
+| `Store.Drawing` | writing `diff`'s overlay, which nothing reads again | the filesystem |
+| `Overpass.OpenStreetMap` | asking OpenStreetMap a query | the runners, on `Service`'s pace |
+| `Elevation.Heights` | asking a height source the heights of places | the sources, on the same pace |
+
+Each command's `exitCode` says which it reaches, and the fence's own question — `Survey.reproduces` and `Regenerate.reproduced`, which `nix run .#fence` comes to — is typed to `Store.Reading` and the console alone: the compiler holds that the fence neither writes a file nor asks a network. `test/check-sources.mjs` holds the rest of the chain: that the fence still asks that question, and that no source but `Store.flix` reaches `Util.Files`, so no file is touched where no type shows it.
 What is judged against the repository's real bytes is the fence.

@@ -1,13 +1,13 @@
 /// What the commands say when a file goes wrong: the file they could not read or
 /// write, and what a reading found wrong with bytes that did arrive.
 /// The read and the writing here are the reporting; a run that *branches* on a
-/// missing file — deciding a circuit was never surveyed, say — asks `Util.Files`'
+/// missing file — deciding a circuit was never surveyed, say — asks `Store.Reading`'s
 /// `exists` or `isDirectory` first, because the branch is a verdict and not a
 /// sentence, and a read's own failure cannot tell a missing file from one that
 /// would not read.
 ///
-/// `Read` and `Write` carry the path as the reader named it; `Util.Files` resolves it
-/// against `GEOMETRY_FROM`.
+/// `Read` and `Write` carry the path as the reader named it; `Util.Files`, under
+/// `Store`'s handlers, resolves it against `GEOMETRY_FROM`.
 pub mod Cli.Errors {
 
     pub enum CliError {
@@ -25,17 +25,26 @@ pub mod Cli.Errors {
         }
     }
 
-    /// A file read, and a file written: the name the reader gave rides along with
-    /// what the filesystem said, once. What a reading found wrong with bytes that
-    /// did arrive is `Reading`, not these; and a run that branches on the failure
-    /// rather than reporting it — deciding a circuit was never surveyed, say —
-    /// asks `Util.Files` directly.
-    pub def readFile(path: String): Result[CliError, String] \ IO =
-        Util.Files.read(path) |>
+    /// A file read, and a file kept, published or drawn: the name the reader gave rides
+    /// along with what the filesystem said, once. What a reading found wrong with bytes
+    /// that did arrive is `Reading`, not these; and a run that branches on the failure
+    /// rather than reporting it — deciding a circuit was never surveyed, say — asks
+    /// `Store.Reading.exists` directly. Which effect a write is, is which of these it
+    /// goes through (`Store`).
+    pub def readFile(path: String): Result[CliError, String] \ Store.Reading =
+        Store.Reading.read(path) |>
             Result.mapErr(problem -> CliError.Read({path = path, message = problem}))
 
-    pub def writeFile(path: String, text: String): Result[CliError, Unit] \ IO =
-        Util.Files.write(path, text) |>
-            Result.mapErr(problem -> CliError.Write({path = path, message = problem}))
+    pub def keepFile(path: String, text: String): Result[CliError, Unit] \ Store.Keeping =
+        Store.Keeping.keep(path, text) |> written(path)
+
+    pub def publishFile(path: String, text: String): Result[CliError, Unit] \ Store.Publishing =
+        Store.Publishing.publish(path, text) |> written(path)
+
+    pub def drawFile(path: String, text: String): Result[CliError, Unit] \ Store.Drawing =
+        Store.Drawing.draw(path, text) |> written(path)
+
+    def written(path: String, done: Result[String, Unit]): Result[CliError, Unit] =
+        Result.mapErr(problem -> CliError.Write({path = path, message = problem}), done)
 
 }

@@ -50,20 +50,28 @@ Flix's effects make what a function reaches visible in its signature, so a funct
 
 ## The plan
 
-### 1. Effects that say what the gate cannot do
+### 1. Effects that say what the gate cannot do — done
 
-Today effects are coarse, `\ { IO, Https }`.
-They are to be split along what the repository means by them, as user-defined effects with handlers:
+The commands were typed `\ { IO, Https }`, and `IO` reaches anything.
+They are now split along what the repository means by them, as effects of its own, each with one handler (`README.md`, "What a function reaches is in its type"):
 
 | Effect | What it is |
 | --- | --- |
-| `Overpass` | Asking OpenStreetMap |
-| `ElevationSource` | Asking a height source |
-| `KeptInputs` | Reading `circuits/<word>/` |
-| `Publish` | Writing `geometry/` |
+| `Store.Reading` | Reading a file, listing a directory, asking whether a path holds either |
+| `Store.Keeping` | Writing evidence a later run reads |
+| `Store.Publishing` | Writing a geometry, refused anywhere but directly under `geometry/` |
+| `Store.Drawing` | Writing `diff`'s overlay |
+| `Overpass.OpenStreetMap` | Asking OpenStreetMap |
+| `Elevation.Heights` | Asking a height source |
 
-With `fence` and `regenerate` entered at `\ KeptInputs` alone, the compiler holds that the fence can neither write nor fetch.
-The rule that the asking stays in the command and the reading in a module that opens nothing becomes a type rather than a convention, and tests hand fixtures in as handlers.
+Each command is split into the ways a run of it can go, each typed with what it reaches.
+The fence's own question — `Survey.reproduces` and `Regenerate.reproduced` — is typed to `Store.Reading` and the console alone, so the compiler holds that the fence neither writes nor asks a network; `test/check-sources.mjs` holds that `nix run .#fence` still comes to that question, and that only `Store`'s handlers reach the filesystem.
+`IO` is left where it belongs: inside the handlers, and inside a height source's own asking (São Paulo's tiles are streamed through Java), which only `Elevation.Heights`' handler reaches.
+
+The split moved no byte: every command answered as before, word for word and with the same exit code, over every circuit, a drifted file and the failures tried; `--write` re-laid identical bytes.
+What is left of the plan is the fixtures: a command's tests can now hand it handlers that read a fixture rather than the disk, and none does yet.
+
+Flix's `eff-lock` and `eff-check` lock and check the effect signatures of the Flix packages a project depends on; this project depends on none, only on Maven's jars, so they hold nothing here yet.
 
 ### 2. A CLI that starts at once — done
 
@@ -115,7 +123,7 @@ The check that a pull request does not carry data and rules together waits for p
 | Phase | Work | Why first |
 | --- | --- | --- |
 | 1 | Measure the CLI's start; keep the built jar. Code owners and branch protection — **done**, but for the ruleset, which is a setting | Small, and everything after rests on it |
-| 2 | Split the effects; `Publish` apart | The fence's properties held by the compiler |
+| 2 | Split the effects; `Publish` apart — **done** | The fence's properties held by the compiler |
 | 3 | `--json`; the Elm checks run headless | The agent reads its evidence |
 | 4 | `config.json`, `decisions.json`; the skills in the repository | Memory across sessions; data apart from rules |
 | 5 | Snapshots and `fit` | The last step resting on a person's eye |
@@ -134,5 +142,5 @@ The alternatives were weighed against what the repository needs, and São Paulo 
 
 ## Open questions
 
-- Whether Flix's user-defined effects and handlers carry the split in phase 1 without making the pipeline's code harder to read.
+- Whether the split reads well enough to keep: it asked for a handler per effect and for each command to be cut into the ways it can go, and the types got longer (`exitCode`s name up to five effects). Phase 2's change is the place to judge it.
 - How the `fit` threshold is chosen: from the residuals of the circuits whose lines are tagged in OpenStreetMap, where the answer is known.

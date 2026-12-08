@@ -21,8 +21,8 @@ pub mod Regenerate {
     use Circuit.Circuit
     use Cli.Args.ArgsError
     use Cli.Args.Outcome
+    use Overpass.OpenStreetMap
     use Sys.Console
-    use Time.Clock
     use Util.GetOpt.ArgDescr
     use Util.GetOpt.OptionDescr
     use Util.Json.Json
@@ -125,7 +125,7 @@ pub mod Regenerate {
     /// The exit code the fence comes to: 1 for a word no circuit answers to, two
     /// opposite flags, a run that could not ask, survey or write, and a drawing
     /// that moved.
-    pub def exitCode(args: List[String]): Int32 \ { IO, Clock, Console } =
+    pub def exitCode(args: List[String]): Int32 \ { Store.Reading, Store.Keeping, Store.Publishing, OpenStreetMap, Console } =
         Cli.Args.comeTo(arguments(args), asking)
 
     /// The arguments as far as the flag table reads them, before the fence asks which
@@ -138,7 +138,7 @@ pub mod Regenerate {
     /// it comes. A circuit the run could not ask, survey or write ends the walk; a
     /// drawing that moved is a verdict and not a failure, so the circuits beside it
     /// are walked.
-    def asking(asked: Request): Outcome \ { IO, Clock, Console } =
+    def asking(asked: Request): Outcome \ { Store.Reading, Store.Keeping, Store.Publishing, OpenStreetMap, Console } =
         match warnUnlisted() {
             case Err(problem) => Outcome.Failed(problem)
             case Ok(lines) =>
@@ -155,7 +155,7 @@ pub mod Regenerate {
     /// circuits the run names changes nothing here: the disk holds what it holds. The
     /// looking is a `Result` because these lines' absence is what says there is nothing to
     /// warn about: a directory this cannot look in fails the run rather than passing it.
-    def warnUnlisted(): Result[String, List[String]] \ IO =
+    def warnUnlisted(): Result[String, List[String]] \ Store.Reading =
         forM(
             evidence <- unwordedEvidence();
             served   <- undrawn()
@@ -166,7 +166,7 @@ pub mod Regenerate {
     /// Directories under the evidence directory that hold a kept answer under a name no
     /// config is authored for. A directory holding none —
     /// the project's own sources among them — keeps no evidence, and says nothing.
-    def unwordedEvidence(): Result[String, List[String]] \ IO =
+    def unwordedEvidence(): Result[String, List[String]] \ Store.Reading =
         forM(
             names <- listed(Circuit.inputDir());
             keeps <- Result.traverse(keepsEvidence, names)
@@ -178,22 +178,22 @@ pub mod Regenerate {
 
     /// The names inside one of this project's own directories, missed under the directory
     /// they were asked of.
-    def listed(dir: String): Result[String, List[String]] \ IO =
-        Util.Files.list(dir) |> Result.mapErr(problem -> "${dir}: ${problem}")
+    def listed(dir: String): Result[String, List[String]] \ Store.Reading =
+        Store.Reading.list(dir) |> Result.mapErr(problem -> "${dir}: ${problem}")
 
     /// The names under the evidence directory that keep a kept answer, each in a list of
     /// its own. A plain file among them — this project's own
     /// README, its config — keeps no evidence, which is what asking whether it is a
     /// directory answers; listing it and reading the failure for an empty directory would
     /// say the same thing for the wrong reason.
-    def keepsEvidence(name: String): Result[String, List[String]] \ IO =
+    def keepsEvidence(name: String): Result[String, List[String]] \ Store.Reading =
         let at = "${Circuit.inputDir()}/${name}";
         if (String.startsWith({prefix = "."}, name))
             Ok(Nil)
         else
             match forM(
-                holds <- Util.Files.isDirectory(at);
-                files <- if (holds) Util.Files.list(at) else Ok(Nil)
+                holds <- Store.Reading.isDirectory(at);
+                files <- if (holds) Store.Reading.list(at) else Ok(Nil)
             ) yield files {
                 case Err(problem) => Err("${at}: ${problem}")
                 case Ok(files) =>
@@ -204,7 +204,7 @@ pub mod Regenerate {
             }
 
     /// Geometry files in the served directory whose name no config's `file` is.
-    def undrawn(): Result[String, List[String]] \ IO =
+    def undrawn(): Result[String, List[String]] \ Store.Reading =
         listed(Circuit.servedDir())
             |> Result.map(files ->
                 Regenerate.Unlisted.detect(
@@ -239,24 +239,44 @@ pub mod Regenerate {
 
     /// One circuit's verdict: `Drifted` where the drawing has moved,
     /// `Reproduced` where the kept geometry is what the kept answer draws, and a
-    /// failure where the run itself did not happen.
-    def check(mode: Mode, circuit: Circuit): Result[String, Verdict] \ { IO, Clock, Console } =
+    /// failure where the run itself did not happen. Each mode is a function typed with
+    /// what it reaches, and the fence's own, `reproduced`, reaches nothing but a reading
+    /// of the disk.
+    def check(mode: Mode, circuit: Circuit): Result[String, Verdict] \ { Store.Reading, Store.Keeping, Store.Publishing, OpenStreetMap, Console } =
         match mode {
-            case Mode.Freeze =>
-                forM(
-                    answer  <- Overpass.askSurvey(circuit) |> Result.mapErr(problem -> "${circuit#word}: ${problem}");
-                    verdict <- surveyed(circuit, answer, mode)
-                ) yield verdict
-            case _ =>
-                match Util.Files.exists(Circuit.keptAnswer(circuit)) {
-                    case Err(problem) => Err("${circuit#word}: ${problem}")
-                    case Ok(false)    => skipped(circuit)
-                    case Ok(true) =>
-                        forM(
-                            answer  <- Cli.Errors.readFile(Circuit.keptAnswer(circuit)) |> Result.mapErr(problem -> "${circuit#word}: ${problem}");
-                            verdict <- surveyed(circuit, answer, mode)
-                        ) yield verdict
-                }
+            case Mode.Compare => reproduced(circuit)
+            case Mode.Write   => relaid(circuit)
+            case Mode.Freeze  => refrozen(circuit)
+        }
+
+    /// The fence's question for one circuit: whether its kept answer still draws the
+    /// geometry this repository publishes. It reads and prints, and its type is what
+    /// says it does nothing else: no runner is asked and no file is written.
+    pub def reproduced(circuit: Circuit): Result[String, Verdict] \ { Store.Reading, Console } =
+        fromKept(circuit, answer -> drawn(circuit, answer, false) |> Result.flatMap(fenced(circuit)))
+
+    /// The kept answer laid down as the published geometry.
+    def relaid(circuit: Circuit): Result[String, Verdict] \ { Store.Reading, Store.Publishing, Console } =
+        fromKept(circuit, answer -> drawn(circuit, answer, false) |> Result.flatMap(writing(circuit, "the kept answer")))
+
+    /// OpenStreetMap asked now, and the answer and the geometry kept as one reading.
+    def refrozen(circuit: Circuit): Result[String, Verdict] \ { Store.Reading, Store.Keeping, Store.Publishing, OpenStreetMap, Console } =
+        forM(
+            answer  <- Overpass.askSurvey(circuit) |> Result.mapErr(problem -> "${circuit#word}: ${problem}");
+            _       <- frozen(circuit, answer);
+            written <- drawn(circuit, answer, true);
+            verdict <- writing(circuit, "a fresh survey", written)
+        ) yield verdict
+
+    /// The kept answer handed to `lay`, or the verdict that there is none to hand.
+    def fromKept(circuit: Circuit, lay: String -> Result[String, Verdict] \ ef): Result[String, Verdict] \ ef + { Store.Reading, Console } =
+        match Store.Reading.exists(Circuit.keptAnswer(circuit)) {
+            case Err(problem) => Err("${circuit#word}: ${problem}")
+            case Ok(false)    => skipped(circuit)
+            case Ok(true) =>
+                Cli.Errors.readFile(Circuit.keptAnswer(circuit))
+                    |> Result.mapErr(problem -> "${circuit#word}: ${problem}")
+                    |> Result.flatMap(lay)
         }
 
     /// A circuit with no kept answer has not been surveyed yet, which is not a
@@ -267,39 +287,31 @@ pub mod Regenerate {
         Ok(Verdict.Unsurveyed)
     }
 
-    /// The answer surveyed, then what the mode says to do with the survey. The
-    /// reading is the survey command's own, so a live survey and a fence over a
-    /// kept answer fail in the same words.
-    def surveyed(circuit: Circuit, answer: String, mode: Mode): Result[String, Verdict] \ { IO, Console } =
-        match forM(
+    /// What an answer draws, as the bytes a geometry file is written in. The reading is
+    /// the survey command's own, so a live survey and a fence over a kept answer fail in
+    /// the same words; `fresh` says the answer was just kept by a freeze.
+    def drawn(circuit: Circuit, answer: String, fresh: Bool): Result[String, String] \ Store.Reading =
+        let written = forM(
             figures <- Spec.read(circuit);
-            _       <- if (mode == Mode.Freeze) frozen(circuit, answer, figures) else Ok(());
             heights <- Elevation.keptText(circuit);
-            read    <- Survey.geometry(answer, heights, circuit, figures) |> Result.mapErr(problem -> if (mode == Mode.Freeze) "the fresh answer is kept, and ${problem}" else problem)
-        ) yield Geometry.Write.file(circuit, figures, read#geometry) {
-            case Err(problem)  => Err("${circuit#word}: ${problem}")
-            case Ok(written)   => laid(circuit, written, mode)
-        }
+            read    <- Survey.geometry(answer, heights, circuit, figures) |> Result.mapErr(problem -> if (fresh) "the fresh answer is kept, and ${problem}" else problem)
+        ) yield Geometry.Write.file(circuit, figures, read#geometry);
+        Result.mapErr(problem -> "${circuit#word}: ${problem}", written)
 
     /// A freeze's answer, kept before the geometry is laid: a freeze keeps one reading of
     /// OpenStreetMap, and a geometry whose answer did not reach disk would be evidence for
     /// no future run. It is kept once it surveys with no heights, since a node
     /// OpenStreetMap moved has none until `elevation --fetch` samples the kept answer.
-    def frozen(circuit: Circuit, answer: String, figures: Circuit.Figures): Result[String, Unit] \ IO =
-        forM(
-            _ <- Survey.geometry(answer, None, circuit, figures);
-            _ <- Cli.Errors.writeFile(Circuit.keptAnswer(circuit), answer) |> Result.mapErr(problem -> "${problem}")
-        ) yield ()
+    def frozen(circuit: Circuit, answer: String): Result[String, Unit] \ { Store.Reading, Store.Keeping } =
+        let kept = forM(
+            figures <- Spec.read(circuit);
+            _       <- Survey.geometry(answer, None, circuit, figures);
+            _       <- Cli.Errors.keepFile(Circuit.keptAnswer(circuit), answer) |> Result.mapErr(problem -> "${problem}")
+        ) yield ();
+        Result.mapErr(problem -> "${circuit#word}: ${problem}", kept)
 
-    def laid(circuit: Circuit, written: String, mode: Mode): Result[String, Verdict] \ { IO, Console } =
-        match mode {
-            case Mode.Freeze  => writing(circuit, written, "a fresh survey")
-            case Mode.Write   => writing(circuit, written, "the kept answer")
-            case Mode.Compare => fenced(circuit, written)
-        }
-
-    def writing(circuit: Circuit, written: String, source: String): Result[String, Verdict] \ { IO, Console } =
-        match Cli.Errors.writeFile(circuit#file, written) {
+    def writing(circuit: Circuit, source: String, written: String): Result[String, Verdict] \ { Store.Publishing, Console } =
+        match Cli.Errors.publishFile(circuit#file, written) {
             case Err(problem) => Err("${problem}")
             case Ok(_) =>
                 Console.println("${circuit#word}: geometry written from ${source}");
@@ -311,8 +323,8 @@ pub mod Regenerate {
     /// either answer is given, since "nothing stands here to compare against" and "the
     /// kept geometry would not read" are different answers, and a read's failure is
     /// evidence only of the second.
-    def fenced(circuit: Circuit, written: String): Result[String, Verdict] \ { IO, Console } =
-        match Util.Files.exists(circuit#file) {
+    def fenced(circuit: Circuit, written: String): Result[String, Verdict] \ { Store.Reading, Console } =
+        match Store.Reading.exists(circuit#file) {
             case Err(problem) => Err("${circuit#word}: ${problem}")
             case Ok(false)    => Err("${circuit#file}: no geometry to compare against — --write lays one")
             case Ok(true) =>

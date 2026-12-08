@@ -112,6 +112,6 @@ Then release (tag) the change, and draw it consumer-side: in elm-motorsport-anal
 ## Hazards
 
 - **An Overpass proxy answers a timed-out request as 200 with an HTML page.** `Service.answered` is the one reading of what a service answered with; never add a second reading that asks only the status.
-- **An unreadable file is a failure, not an absence.** New file-reading branches via `Util/Files`' `exists`/`isDirectory` or reports via `Cli/Errors`; a discarded `Err(_)` fails `check-sources.mjs`.
+- **An unreadable file is a failure, not an absence.** New file-reading branches via `Store.Reading`'s `exists`/`isDirectory` or reports via `Cli/Errors`; a discarded `Err(_)` fails `check-sources.mjs`.
 - **The geometry files carry the ODbL attribution** in their own properties — keep the writer's `claims` list and the fence's exemption list answering to `TestRegenerate` if a property is added.
 - **A survey that moves an existing circuit's bytes is its own change**: every consumer drawing on those degrees moves with it, and the move is measured in metres by `diff`.

@@ -13,8 +13,8 @@
 // survey measures at 13,612, and the measured lap is the one reading a config
 // is authored from; a read's failure decided as an absence exits 0.
 //
-// Run by `nix run .#test` after `flix test`. It reads only `../src` and needs
-// nothing beyond `node:fs`.
+// Run by `nix run .#test` after `flix test`. It reads `../src` and
+// `../flake.nix`, and needs nothing beyond `node:fs`.
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { relative } from 'node:path';
@@ -41,6 +41,8 @@ function spelling(re) {
 
 const utilFiles = 'src/Util/Files.flix';
 const cliErrors = 'src/Cli/Errors.flix';
+const store = 'src/Store.flix';
+const survey = 'src/Survey.flix';
 const regenerate = 'src/Regenerate.flix';
 const service = 'src/Service.flix';
 const geodesy = 'src/Geodesy.flix';
@@ -114,22 +116,50 @@ check('a run asking whether a file is there asks the path it was given', () => {
 });
 
 check('every command reads and writes a file through the one reporting of it', () => {
-  // The commands read through `Cli.Errors`, which carries the path with the
-  // failure; reaching past it to `Util.Files.read` leaves the failure naming
+  // The commands read and write through `Cli.Errors`, which carries the path
+  // with the failure; reaching past it to the effect leaves the failure naming
   // nothing.
-  deepStrictEqual(spelling(/Util\.Files\.read\(/), [cliErrors]);
-  deepStrictEqual(spelling(/Util\.Files\.write\(/), [cliErrors]);
+  deepStrictEqual(spelling(/Store\.Reading\.read\(/), [cliErrors]);
+  deepStrictEqual(spelling(/Store\.Keeping\.keep\(/), [cliErrors]);
+  deepStrictEqual(spelling(/Store\.Publishing\.publish\(/), [cliErrors]);
+  deepStrictEqual(spelling(/Store\.Drawing\.draw\(/), [cliErrors]);
+});
+
+// The effects. A file is touched under `Store`'s handlers alone, so a
+// function's type says which of reading, keeping, publishing and drawing it
+// reaches; a call to `Util.Files` from anywhere else is a touch no type shows.
+check('a file is touched only under the handlers that type it', () => {
+  deepStrictEqual(spelling(/Util\.Files\./), [store]);
+});
+
+// The fence. What CI runs — `survey <word>` and `regenerate`, with no flag —
+// comes to the fence's own question, whose type reaches the disk's reading
+// alone: the compiler holds that it neither writes nor asks a network, and
+// this holds that the fence is still the question asked.
+check('the fence asks a question typed to read and nothing else', () => {
+  const flake = text('flake.nix');
+  const fence = flake.slice(flake.indexOf('fenceApp ='), flake.indexOf('mkViewerApp ='));
+  match(fence, /java -jar "\$jar" survey "\$word"\n/);
+  match(fence, /java -jar "\$jar" regenerate\n/);
+
+  const surveyed = text(survey);
+  match(surveyed, /pub def reproduces\(asked: Request\): Outcome \\ Store\.Reading =/);
+  match(surveyed, /else if \(asked#write\)\n\s*relaid\(asked\)\n\s*else\n\s*reproduces\(asked\)/);
+
+  const regenerated = text(regenerate);
+  match(regenerated, /pub def reproduced\(circuit: Circuit\): Result\[String, Verdict\] \\ \{ Store\.Reading, Console \} =/);
+  match(regenerated, /case Mode\.Compare => reproduced\(circuit\)/);
 });
 
 check('a look the warning cannot make fails the run rather than passing it', () => {
   const fence = text(regenerate);
-  match(fence, /def warnUnlisted\(\): Result\[String, List\[String\]\] \\ IO/);
+  match(fence, /def warnUnlisted\(\): Result\[String, List\[String\]\] \\ Store\.Reading/);
   const asking = fence.slice(fence.indexOf('def asking('), fence.indexOf('def warnUnlisted('));
   match(asking, /case Err\(problem\) => Outcome\.Failed\(problem\)/);
   // A plain file among the directories is not a directory that keeps nothing,
   // so the walk asks which it is rather than listing it and reading the failure
   // for an empty one.
-  match(fence, /Util\.Files\.isDirectory\(at\)/);
+  match(fence, /Store\.Reading\.isDirectory\(at\)/);
 });
 
 if (checks.length > 0) {

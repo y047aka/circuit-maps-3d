@@ -10,6 +10,10 @@
 /// module is the walking of the runners. The pace between the asks and the reading of
 /// what a runner answered with are `Service`'s, shared with every other service asked.
 ///
+/// Asking is an effect, `OpenStreetMap`: a function that asks says so in its type, and
+/// one typed without it reaches no runner. `runWithRunners` is its one handler, and the
+/// walk below is reached through it alone.
+///
 /// OpenStreetMap data is © OpenStreetMap contributors, under the ODbL; an answer read
 /// here is a derivative of their tags.
 pub mod Overpass {
@@ -34,26 +38,42 @@ pub mod Overpass {
     /// same runner is asked again.
     pub def backoff(attempt: Int32): Duration = Duration.of(4000 * attempt, Time.TimeUnit.Milliseconds)
 
+    // ------------------------------------------------------------------- the effect
+
+    /// Asking OpenStreetMap one query, answered with the text a runner spelled it in.
+    pub eff OpenStreetMap {
+        def answer(question: String): Result[String, String]
+    }
+
+    /// `OpenStreetMap` answered by the runners, every question of one run on the pace
+    /// `Service.paced` keeps.
+    pub def runWithRunners(f: Unit -> a \ ef): a \ (ef - OpenStreetMap - Https) + { IO, Clock } =
+        Service.paced(() ->
+            run { f() } with handler OpenStreetMap {
+                def answer(question, k) = k(ask(question))
+            }
+        )
+
     // ------------------------------------------------------------------- the asking
 
     /// One query, asked. When every runner has failed the failure carries the last
     /// thing any of them said, which is the only thing a run knows about them.
-    pub def ask(question: String): Result[String, String] \ { IO, Https } =
+    def ask(question: String): Result[String, String] \ { IO, Https } =
         walk(attempts(), question, "no runner was reached")
 
-    /// One circuit's relation, asked through the run's handlers, as its text: the survey
-    /// keeps those bytes as the runner spelled them.
-    pub def askRelation(relation: Int64): Result[String, String] \ { IO, Clock } =
-        Service.paced(() -> ask(Overpass.Query.survey(relation)))
+    /// One circuit's relation, asked as its text: the survey keeps those bytes as the
+    /// runner spelled them.
+    pub def askRelation(relation: Int64): Result[String, String] \ OpenStreetMap =
+        OpenStreetMap.answer(Overpass.Query.survey(relation))
 
-    /// One box's raceway ground, asked on the same pace as a relation's survey.
-    pub def askBox(extent: String): Result[String, String] \ { IO, Clock } =
-        Service.paced(() -> ask(Overpass.Query.box(extent)))
+    /// One box's raceway ground, asked as a relation's survey is.
+    pub def askBox(extent: String): Result[String, String] \ OpenStreetMap =
+        OpenStreetMap.answer(Overpass.Query.box(extent))
 
     /// One circuit's survey, asked of whichever ground its config names — the relation
     /// it chains from, or the box whose raceway ways it reads. Asked once from here so
     /// the live survey, `--fetch`'s guard and the freeze fence ask the same question.
-    pub def askSurvey(circuit: Circuit): Result[String, String] \ { IO, Clock } =
+    pub def askSurvey(circuit: Circuit): Result[String, String] \ OpenStreetMap =
         match (circuit#relation, circuit#box) {
             case (Some(id), _)    => askRelation(id)
             case (None, Some(at)) => askBox(Circuit.extent(at))
@@ -62,8 +82,8 @@ pub mod Overpass {
 
     /// One query, asked and read: the walk, the pace and the fence a body passes before
     /// it is an answer are above; the shape an answer comes in is `Overpass.Answer`'s.
-    pub def read(question: String): Result[String, Answer] \ { IO, Https } =
-        ask(question) |> Result.flatMap(Overpass.Answer.read)
+    pub def read(question: String): Result[String, Answer] \ OpenStreetMap =
+        OpenStreetMap.answer(question) |> Result.flatMap(Overpass.Answer.read)
 
     def attempts(): List[(String, Int32)] =
         runners()

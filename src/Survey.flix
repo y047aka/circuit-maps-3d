@@ -35,8 +35,8 @@ pub mod Survey {
     use Overpass.Answer.Answer
     use Overpass.Answer.Element
     use Overpass.Answer.Member
+    use Overpass.OpenStreetMap
     use Sys.Console
-    use Time.Clock
     use Util.GetOpt.ArgDescr
     use Util.GetOpt.OptionDescr
 
@@ -1319,7 +1319,7 @@ pub mod Survey {
     /// The exit code the survey comes to: `--help` and a wrong argument are answered
     /// out of the flag table, and everything else by the readings below — an answer
     /// that is not there, a survey that would not chain, a file that would not write.
-    pub def exitCode(args: List[String]): Int32 \ { IO, Clock, Console } =
+    pub def exitCode(args: List[String]): Int32 \ { Store.Reading, Store.Keeping, Store.Publishing, OpenStreetMap, Console } =
         Cli.Args.comeTo(arguments(args), asking)
 
     /// The arguments as far as the flag table reads them, before this module asks
@@ -1329,49 +1329,80 @@ pub mod Survey {
 
     /// The asking: the answer read — from a runner, from the file `--answer` names,
     /// or from the answer the circuit keeps — surveyed once, kept where a runner gave
-    /// it, and then laid or compared however `--write` says.
-    pub def asking(asked: Request): Outcome \ { IO, Clock, Console } =
-        match answerText(asked) {
-            case Err(problem)      => Outcome.Failed("${problem}")
-            case Ok(None)          => Outcome.Done(neverSurveyed(asked) :: Nil)
-            case Ok(Some(spelled)) =>
-                Cli.Args.outcomeOf(
-                    forM(
-                        figures <- Spec.read(asked#circuit) |> Result.mapErr(CliError.Reading);
-                        _       <- if (asked#fetch) surveyed(asked, spelled, None, figures) |> Result.flatMap(keep(asked)) else Ok(());
-                        heights <- Elevation.keptText(asked#circuit) |> Result.mapErr(CliError.Reading);
-                        read    <- surveyed(asked, spelled, heights, figures)
-                    ) yield laid(asked, Geometry.Write.file(asked#circuit, figures, read#geometry))
-                )
+    /// it, and then laid or compared however `--write` says. Each way a run can go is a
+    /// function typed with what it reaches, and the fence's own, `reproduces`, reaches
+    /// nothing but a reading of the disk.
+    pub def asking(asked: Request): Outcome \ { Store.Reading, Store.Keeping, Store.Publishing, OpenStreetMap, Console } =
+        if (asked#fetch)
+            refetched(asked)
+        else if (asked#write)
+            relaid(asked)
+        else
+            reproduces(asked)
+
+    /// The fence's question: whether the kept answer still draws the bytes this
+    /// repository publishes. It reads and does nothing else — no runner is asked and no
+    /// file is written — and its type is what says so.
+    pub def reproduces(asked: Request): Outcome \ Store.Reading =
+        fromKept(asked, compared(asked))
+
+    /// The kept answer laid down as the published geometry.
+    def relaid(asked: Request): Outcome \ { Store.Reading, Store.Publishing } =
+        fromKept(asked, published(asked))
+
+    /// A runner asked now, its answer kept once it surveys, then laid or compared
+    /// however `--write` says.
+    def refetched(asked: Request): Outcome \ { Store.Reading, Store.Keeping, Store.Publishing, OpenStreetMap, Console } =
+        match fetchedAndKept(asked) {
+            case Err(problem) => Outcome.Failed("${problem}")
+            case Ok(spelled)  =>
+                if (asked#write)
+                    published(asked, spelled)
+                else
+                    compared(asked, spelled)
         }
 
-    /// Where a run's answer comes from. Finding nothing is the one reading with two
-    /// right answers, which is why it comes back as `None` and not as a failure:
+    /// The answer a runner gives now, kept where `--answer` points — the circuit's own
+    /// directory when it names none — once the survey has read it with no heights, and
+    /// the line naming how big an answer it is printed. It is kept before anything is
+    /// laid, since an answer that surveys nothing is evidence nobody can re-run.
+    def fetchedAndKept(asked: Request): Result[CliError, String] \ { Store.Reading, Store.Keeping, OpenStreetMap, Console } =
+        forM(
+            spelled <- Overpass.askSurvey(asked#circuit) |> Result.mapErr(problem -> CliError.Reading("${asked#circuit#word}: ${problem}"));
+            figures <- Spec.read(asked#circuit) |> Result.mapErr(CliError.Reading);
+            read    <- surveyed(asked, spelled, None, figures);
+            _       <- keep(asked, read)
+        ) yield spelled
+
+    /// The kept answer — or the one `--answer` names — handed to `lay`. Finding nothing
+    /// is the one reading with two right answers, which is why it is told apart here:
     /// `--answer` naming nothing is a mistake to report, while a circuit with no kept
     /// answer and no served geometry has simply never been surveyed.
-    def answerText(asked: Request): Result[CliError, Option[String]] \ { IO, Clock } =
-        if (asked#fetch)
-            Overpass.askSurvey(asked#circuit)
-                |> Result.mapErr(problem -> CliError.Reading("${asked#circuit#word}: ${problem}"))
-                |> Result.map(spelled -> Some(spelled))
-        else
-            match Util.Files.exists(asked#answer) {
-                case Err(problem) => Err(CliError.Reading("${asked#answer}: ${problem}"))
-                case Ok(false)    =>
-                    if (asked#named)
-                        Err(CliError.Reading("${asked#answer}: no answer to read there"))
-                    else
-                        unexamined(asked)
-                case Ok(true) =>
-                    Cli.Errors.readFile(asked#answer)
-                        |> Result.map(spelled -> Some(spelled))
-            }
+    def fromKept(asked: Request, lay: String -> Outcome \ ef): Outcome \ ef + Store.Reading =
+        match keptAnswerText(asked) {
+            case Err(problem)      => Outcome.Failed("${problem}")
+            case Ok(None)          => Outcome.Done(neverSurveyed(asked) :: Nil)
+            case Ok(Some(spelled)) => lay(spelled)
+        }
+
+    def keptAnswerText(asked: Request): Result[CliError, Option[String]] \ Store.Reading =
+        match Store.Reading.exists(asked#answer) {
+            case Err(problem) => Err(CliError.Reading("${asked#answer}: ${problem}"))
+            case Ok(false)    =>
+                if (asked#named)
+                    Err(CliError.Reading("${asked#answer}: no answer to read there"))
+                else
+                    unexamined(asked)
+            case Ok(true) =>
+                Cli.Errors.readFile(asked#answer)
+                    |> Result.map(spelled -> Some(spelled))
+        }
 
     /// Which of the two a circuit with no answer to read is. A served file says the
     /// bytes have no answer left to re-survey them from — which is what the fence
     /// exists to catch — and no served file says nobody has surveyed this circuit yet.
-    def unexamined(asked: Request): Result[CliError, Option[String]] \ IO =
-        match Util.Files.exists(asked#circuit#file) {
+    def unexamined(asked: Request): Result[CliError, Option[String]] \ Store.Reading =
+        match Store.Reading.exists(asked#circuit#file) {
             case Err(problem) => Err(CliError.Reading("${asked#circuit#word}: ${problem}"))
             case Ok(true)     => Err(CliError.Reading("${asked#circuit#word}: ${asked#circuit#file} is served but ${asked#answer} is not kept — these bytes have no answer left to re-survey them from"))
             case Ok(false)    => Ok(None)
@@ -1379,6 +1410,15 @@ pub mod Survey {
 
     def neverSurveyed(asked: Request): String =
         "${asked#circuit#word}: no kept answer yet — asking OpenStreetMap is `--fetch`'s"
+
+    /// What an answer draws, read with the circuit's spec and kept heights, as the bytes
+    /// a geometry file is written in.
+    def drawn(asked: Request, spelled: String): Result[CliError, String] \ Store.Reading =
+        forM(
+            figures <- Spec.read(asked#circuit) |> Result.mapErr(CliError.Reading);
+            heights <- Elevation.keptText(asked#circuit) |> Result.mapErr(CliError.Reading);
+            read    <- surveyed(asked, spelled, heights, figures)
+        ) yield Geometry.Write.file(asked#circuit, figures, read#geometry)
 
     /// The survey every answer travels through, however its text arrived, which is
     /// what makes a live survey and a comparison of a kept one fail and reproduce in
@@ -1401,12 +1441,9 @@ pub mod Survey {
                 }
         }
 
-    /// `--fetch`'s keeping: the answer where `--answer` points — the circuit's own
-    /// directory when it names none — and the line naming how big an answer it is. It
-    /// is asked once the survey has read the text and before anything is laid, since
-    /// an answer that surveys nothing is evidence nobody can re-run.
-    def keep(asked: Request, read: Read): Result[CliError, Unit] \ { IO, Console } =
-        Cli.Errors.writeFile(asked#answer, read#text)
+    /// `--fetch`'s keeping, and the line saying what it kept.
+    def keep(asked: Request, read: Read): Result[CliError, Unit] \ { Store.Keeping, Console } =
+        Cli.Errors.keepFile(asked#answer, read#text)
             |> Result.map(_ -> Console.println(keptLine(asked, read#answer)))
 
     /// What the asking left beside the circuit.
@@ -1418,26 +1455,31 @@ pub mod Survey {
         };
         "${asked#circuit#word}: kept an answer of ${elements} elements${stamp} at ${asked#answer}"
 
-    /// The file laid down, or the kept one asked for and laid against what the survey
-    /// draws.
-    def laid(asked: Request, written: String): Outcome \ IO =
-        if (asked#write)
-            laidDown(asked, written)
-        else
-            match Util.Files.exists(asked#circuit#file) {
-                case Err(problem) => Outcome.Failed(problem)
-                case Ok(false)    => Outcome.Failed("${asked#circuit#file}: no geometry to compare against — --write lays one")
-                case Ok(true) =>
-                    match Cli.Errors.readFile(asked#circuit#file) {
-                        case Err(problem)  => Outcome.Failed("${problem}")
-                        case Ok(served)    => against(asked, written, served)
-                    }
-            }
-
-    def laidDown(asked: Request, written: String): Outcome \ IO =
-        match Cli.Errors.writeFile(asked#circuit#file, written) {
+    /// What the answer draws laid against the kept geometry.
+    def compared(asked: Request, spelled: String): Outcome \ Store.Reading =
+        match drawn(asked, spelled) {
             case Err(problem) => Outcome.Failed("${problem}")
-            case Ok(_)        => Outcome.Done("${asked#circuit#word}: geometry written from ${asked#answer}" :: Nil)
+            case Ok(written)  =>
+                match Store.Reading.exists(asked#circuit#file) {
+                    case Err(problem) => Outcome.Failed(problem)
+                    case Ok(false)    => Outcome.Failed("${asked#circuit#file}: no geometry to compare against — --write lays one")
+                    case Ok(true) =>
+                        match Cli.Errors.readFile(asked#circuit#file) {
+                            case Err(problem)  => Outcome.Failed("${problem}")
+                            case Ok(served)    => against(asked, written, served)
+                        }
+                }
+        }
+
+    /// What the answer draws, published as the circuit's geometry.
+    def published(asked: Request, spelled: String): Outcome \ { Store.Reading, Store.Publishing } =
+        match drawn(asked, spelled) {
+            case Err(problem) => Outcome.Failed("${problem}")
+            case Ok(written)  =>
+                match Cli.Errors.publishFile(asked#circuit#file, written) {
+                    case Err(problem) => Outcome.Failed("${problem}")
+                    case Ok(_)        => Outcome.Done("${asked#circuit#word}: geometry written from ${asked#answer}" :: Nil)
+                }
         }
 
     /// Whether the bytes the survey draws are the bytes this repository publishes. That they are

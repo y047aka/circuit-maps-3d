@@ -19,10 +19,9 @@ pub mod Probe {
     use Candidates.{bboxOf, bounds, describe, looksLikeACircuit, measure}
     use Cli.Args.ArgsError
     use Cli.Args.Outcome
-    use Net.Https.Https
+    use Overpass.OpenStreetMap
     use Overpass.Answer.Element
     use Sys.Console
-    use Time.Clock
     use Util.GetOpt.ArgDescr
     use Util.GetOpt.OptionDescr
 
@@ -114,7 +113,7 @@ pub mod Probe {
 
     /// The exit code the probe comes to: 1 for arguments it cannot ask with, and
     /// for a question no runner answered.
-    pub def exitCode(args: List[String]): Int32 \ { Clock, Console, IO } =
+    pub def exitCode(args: List[String]): Int32 \ { Console, OpenStreetMap } =
         Cli.Args.comeTo(arguments(args), asking)
 
     /// The arguments as far as the flag table reads them, before the probe asks
@@ -122,21 +121,17 @@ pub mod Probe {
     pub def arguments(args: List[String]): Cli.Args.Parsed[Request] =
         Cli.Args.prepare(optionDescrs(), usage(), isHelp, completed, args)
 
-    /// Every place named, probed in turn, paced over the runners as every asking of
-    /// OpenStreetMap is. The first question no runner answers ends the run: the next
-    /// place would be refused for the same reason.
-    def asking(request: Request): Outcome \ { Clock, Console, IO } =
-        Service.paced(
-            () ->
-                request#places
-                    |> Result.traverse(probePlace(request#radius))
-                    |> Result.map(_ -> Outcome.Done(Nil))
-                    |> Cli.Args.outcomeOf
-        )
+    /// Every place named, probed in turn. The first question no runner answers ends
+    /// the run: the next place would be refused for the same reason.
+    def asking(request: Request): Outcome \ { Console, OpenStreetMap } =
+        request#places
+            |> Result.traverse(probePlace(request#radius))
+            |> Result.map(_ -> Outcome.Done(Nil))
+            |> Cli.Args.outcomeOf
 
     /// One place: the box it opens to, the relations the box holds, and each of
     /// those described and -- if its tags could name a circuit -- measured.
-    def probePlace(radius: Float64, place: String): Result[String, Unit] \ { Console, IO, Https } =
+    def probePlace(radius: Float64, place: String): Result[String, Unit] \ { Console, OpenStreetMap } =
         match forM(
             box   <- bboxOf(place, radius);
             found <- Overpass.read(Overpass.Query.candidates(bounds(box)))
@@ -159,11 +154,11 @@ pub mod Probe {
     /// Each candidate relation the answer names, described; the ones whose tags
     /// could name a circuit are asked again for their ways and measured. A candidate
     /// whose ways come back wrong is reported and the reading goes on.
-    def describeEach(elements: List[Element]): Unit \ { Console, IO, Https } =
+    def describeEach(elements: List[Element]): Unit \ { Console, OpenStreetMap } =
         let _probed = List.foldLeft((count, element) -> describeOne(probeLimit(), count, element), 0, elements);
         ()
 
-    def describeOne(limit: Int32, probed: Int32, element: Element): Int32 \ { Console, IO, Https } =
+    def describeOne(limit: Int32, probed: Int32, element: Element): Int32 \ { Console, OpenStreetMap } =
         Console.println("  relation ${element#id}  ${describe(element#tags)}");
         if (not looksLikeACircuit(element#tags)) {
             Console.println("      not probed: tagged as neither a circuit, a motor-sport route nor a raceway");
@@ -182,7 +177,7 @@ pub mod Probe {
     /// The relation's ways, asked for and measured: the asking is here, the reading
     /// of the answer is `Candidates.measure`'s, and this is the sentence the measure
     /// is printed in.
-    def measured(element: Element): Result[String, String] \ { IO, Https } =
+    def measured(element: Element): Result[String, String] \ OpenStreetMap =
         Overpass.read(Overpass.Query.ways(element#id))
             |> Result.flatMap(answer -> measure(answer#elements, element#id))
             |> Result.map(spelled)

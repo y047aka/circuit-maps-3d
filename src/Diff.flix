@@ -128,7 +128,7 @@ pub mod Diff {
     /// The exit code the report comes to: 1 for arguments it cannot ask with, for a file
     /// it cannot read or that is not a geometry of this profile, and for an overlay it
     /// could not write.
-    pub def exitCode(args: List[String]): Int32 \ { IO, Console } =
+    pub def exitCode(args: List[String]): Int32 \ { Store.Reading, Store.Drawing, Console } =
         Cli.Args.comeTo(arguments(args), asking)
 
     /// The arguments as far as the flag table reads them, before the report asks which
@@ -139,7 +139,7 @@ pub mod Diff {
     /// Both files read as the lines they claim to be, and reported. The reading that
     /// failed is the run that never got to a verdict; the diff itself only ever says
     /// metres, leaving whether they are far to the reader.
-    def asking(asked: Request): Outcome \ { IO, Console } =
+    def asking(asked: Request): Outcome \ { Store.Reading, Store.Drawing, Console } =
         match forM(
             one <- read(asked#a);
             two <- read(asked#b)
@@ -151,7 +151,7 @@ pub mod Diff {
     /// A file read as the line it claims to be, under the name the file is known by —
     /// `le_mans` for `geometry/le_mans.geojson`, which is the name the
     /// drawing, the config and the kept Overpass answer all use for the circuit.
-    def read(path: String): Result[String, Line] \ IO =
+    def read(path: String): Result[String, Line] \ Store.Reading =
         Cli.Errors.readFile(path)
             |> Result.mapErr(problem -> "${problem}")
             |> Result.flatMap(Geometry.outline(baseName(path)))
@@ -169,7 +169,7 @@ pub mod Diff {
 
     /// The report: what each file says it is, then each line sampled against the other,
     /// then the overlay if one was asked for.
-    def reported(lines: (Line, Line), asked: Request): Result[String, Outcome] \ { IO, Console } = {
+    def reported(lines: (Line, Line), asked: Request): Result[String, Outcome] \ { Store.Drawing, Console } = {
         let (first, second) = lines;
         match projectedOf(lines) {
             case Err(problem) => Err(problem)
@@ -192,7 +192,7 @@ pub mod Diff {
         one: Apartness,
         two: Apartness,
         asked: Request
-    ): Outcome \ { IO, Console } = {
+    ): Outcome \ { Store.Drawing, Console } = {
         let (first, second) = lines;
         Console.println(said(first, one, asked#every));
         Console.println(said(second, two, asked#every));
@@ -226,11 +226,11 @@ pub mod Diff {
         lines: (Line, Line),
         projected: (List[Apart.Metred], List[Apart.Metred]),
         svg: Option[String]
-    ): Outcome \ IO =
+    ): Outcome \ Store.Drawing =
         match svg {
             case None => Outcome.Done(Nil)
             case Some(path) =>
-                match Cli.Errors.writeFile(path, overlay(lines, projected)) {
+                match Cli.Errors.drawFile(path, overlay(lines, projected)) {
                     case Err(problem) => Outcome.Failed("${problem}")
                     case Ok(_)        => Outcome.Done("overlay: ${path}" :: Nil)
                 }

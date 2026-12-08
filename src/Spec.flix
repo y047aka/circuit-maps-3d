@@ -8,7 +8,7 @@ pub mod Spec {
 
     /// The figures of a circuit's spec, or the sentence naming the file that would not
     /// give them.
-    pub def read(circuit: Circuit): Result[String, Figures] \ IO =
+    pub def read(circuit: Circuit): Result[String, Figures] \ Store.Reading =
         let path = Circuit.specOf(circuit);
         Cli.Errors.readFile(path)
             |> Result.mapErr(problem -> "${problem}")
