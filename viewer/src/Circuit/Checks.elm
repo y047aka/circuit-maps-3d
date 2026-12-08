@@ -140,25 +140,34 @@ sectorsCheck : Maybe Float -> Maybe { source : Maybe String, stretches : List Fl
 sectorsCheck lapLength sectors spec =
     let
         implied =
-            Maybe.map2 (\( i1, i2 ) l -> [ i1, i2 - i1, l - i2 ]) (Maybe.andThen Spec.intermediates spec) lapLength
+            Maybe.map2
+                (\lines l ->
+                    let
+                        stops =
+                            0 :: lines ++ [ l ]
+                    in
+                    List.map2 (\a b -> b - a) stops (List.drop 1 stops)
+                )
+                (Maybe.andThen Spec.intermediates spec)
+                lapLength
     in
     case ( sectors, implied ) of
         ( Just { stretches }, Just expected ) ->
-            if List.length stretches /= 3 || List.any (\( a, b ) -> abs (a - b) > 0.05) (List.map2 Tuple.pair stretches expected) then
-                { status = Fail, title = "Sectors differ from the spec", detail = list stretches ++ " against i1/i2's " ++ list expected }
+            if List.length stretches /= List.length expected || List.any (\( a, b ) -> abs (a - b) > 0.05) (List.map2 Tuple.pair stretches expected) then
+                { status = Fail, title = "Sectors differ from the spec", detail = list stretches ++ " against the intermediates' " ++ list expected }
 
             else
-                { status = Pass, title = "Sectors match i1/i2", detail = list stretches }
+                { status = Pass, title = "Sectors match the intermediates", detail = list stretches }
 
         ( Just { stretches }, Nothing ) ->
             if Maybe.map (\l -> abs (List.sum stretches - l) > 0.05) lapLength == Just True then
                 { status = Fail, title = "Sectors do not add up to the lap", detail = list stretches }
 
             else
-                { status = Warn, title = "Sectors not in the spec", detail = "the file carries " ++ list stretches ++ " and the spec no i1/i2" }
+                { status = Warn, title = "Sectors not in the spec", detail = "the file carries " ++ list stretches ++ " and the spec no intermediates" }
 
         ( Nothing, Just expected ) ->
-            { status = Fail, title = "No sectors", detail = "the spec's i1/i2 imply " ++ list expected }
+            { status = Fail, title = "No sectors", detail = "the spec's intermediates imply " ++ list expected }
 
         ( Nothing, Nothing ) ->
             { status = Info, title = "No sectors", detail = "neither the file nor the spec has intermediates" }
