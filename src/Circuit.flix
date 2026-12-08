@@ -340,7 +340,9 @@ pub mod Circuit {
     /// boards and elevation profile measure from a point some 300 m after it; neither is
     /// the line the sectors are timed from.
     ///
-    /// Its heights are the GSI's, as Fuji's are.
+    /// Its heights are the GSI's, as Fuji's are. The GSI's model reads the underpass's
+    /// ground on the bridge where the lap crosses itself, and the survey lays a deck there
+    /// (`Survey.bridged`).
     def suzuka(): Circuit = {
         relation = Some(284570i64),
         box      = None,

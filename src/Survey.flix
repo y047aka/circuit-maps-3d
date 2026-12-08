@@ -744,7 +744,7 @@ pub mod Survey {
                     let pitAlong = cumulative(walkedPit);
                     let despikedLines = Option.map(each -> {
                         dataset = each#dataset,
-                        lap = roundTheLap((along, heights) -> smoothed(Some(lapLength), along, sigmaOf(each#dataset), despiked(Some(lapLength), along, heights)), lapAlong, each#lap),
+                        lap = roundTheLap((along, heights) -> smoothed(Some(lapLength), along, sigmaOf(each#dataset), despiked(Some(lapLength), along, bridged(lapLength, Option.getWithDefault(Nil, List.init(walkedLap)), along, heights))), lapAlong, each#lap),
                         pit = smoothed(None, pitAlong, sigmaOf(each#dataset), despiked(None, pitAlong, each#pit))
                     }, lines);
                     let lapHeights = Option.map(each -> each#lap, despikedLines);
@@ -784,6 +784,177 @@ pub mod Survey {
                 List.append(filtered, List.take(1, filtered))
             case _ => heights
         }
+
+    // ------------------------------------------------------- where the lap crosses itself
+
+    /// Where the lap's line is judged from either side of a place it crosses itself at:
+    /// from this far along it...
+    pub def deckFrom(): Float64 = 60.0
+
+    /// ...to this far, either way. Suzuka's bridge is 37 m long and its approaches level.
+    pub def deckTo(): Float64 = 110.0
+
+    /// How far beyond the stretch a deck spans its ends are read: one cell of the coarsest
+    /// model sampled, so that an end is not a cell half on the bridge and half off it.
+    pub def deckMargin(): Float64 = 5.0
+
+    /// A lap's heights with a deck laid where the lap crosses over itself. A terrain model
+    /// reads the ground under a bridge, so where a lap passes over its own track — Suzuka's
+    /// figure of eight — the upper line reads the lower one's height, a pit some 40 m wide
+    /// and six deep, too wide for `despiked` to fill: its medians stand in the pit, and the
+    /// level approaches either side are pulled down towards it instead.
+    ///
+    /// At each place the lap's line crosses itself on the plan, each of its two passes is
+    /// laid against the line joining the medians of its heights `deckFrom` to `deckTo`
+    /// before and after it; the pass whose height there sags more than `spikeTolerance`
+    /// below that line is the upper one, and the lower, which reads its own ground, is left
+    /// as it was sampled. The upper pass's heights are its own out to where they stop
+    /// sagging, and a straight line between the heights `deckMargin` beyond that inside —
+    /// the deck. The crossings are read off the line rather than off a `bridge` tag, as
+    /// `despiked` reads its spikes, and at Suzuka the deck's ends come to within a metre of
+    /// the bridge OpenStreetMap tags there.
+    ///
+    /// `points` and `along` are the open lap's places on the plan and how far round it each
+    /// stands, and `length` the lap's, which the last place runs round to the first by.
+    pub def bridged(length: Float64, points: List[Point], along: List[Float64], heights: List[Float64]): List[Float64] =
+        let n = List.length(points);
+        if (n < 4 or List.length(along) != n or List.length(heights) != n)
+            heights
+        else
+            let at = List.toVector(points);
+            let metres = List.toVector(along);
+            crossingsOf(length, at, metres)
+                |> List.foldLeft((laid, crossing) -> match crossing {
+                    case (first, second) => deckAt(length, metres, laid, first, second)
+                }, List.toVector(heights))
+                |> Vector.toList
+
+    /// Every place the open lap's line crosses itself on the plan, as the two metres round
+    /// the lap it stands at. A segment runs from each place to the next, and the last from
+    /// the last place round to the first; neighbouring segments share a place and are not
+    /// crossings.
+    pub def crossingsOf(length: Float64, at: Vector[Point], metres: Vector[Float64]): List[(Float64, Float64)] =
+        let n = Vector.length(at);
+        List.range(0, n)
+            |> List.flatMap(i -> List.range(i + 2, n) |> List.filterMap(j ->
+                if (i == 0 and j == n - 1)
+                    None
+                else
+                    match (segmentOf(at, i), segmentOf(at, j)) {
+                        case (Some((a, b)), Some((c, d))) =>
+                            crossed(a, b, c, d) |> Option.map(pair -> match pair {
+                                case (t, u) => (metreOn(length, metres, i, t), metreOn(length, metres, j, u))
+                            })
+                        case _ => None
+                    }))
+
+    def segmentOf(at: Vector[Point], i: Int32): Option[(Point, Point)] =
+        let n = Vector.length(at);
+        match (Vector.nth(i, at), Vector.nth(if (i + 1 == n) 0 else i + 1, at)) {
+            case (Some(a), Some(b)) => Some((a, b))
+            case _                  => None
+        }
+
+    /// How far along each of two segments they cross, if they do. A segment holds its first
+    /// place and not its last, which is the next segment's, so a crossing at a place is one.
+    def crossed(a: Point, b: Point, c: Point, d: Point): Option[(Float64, Float64)] =
+        let rx = b#x - a#x;
+        let ry = b#y - a#y;
+        let sx = d#x - c#x;
+        let sy = d#y - c#y;
+        let across = rx * sy - ry * sx;
+        if (Float64.abs(across) < 1.0e-9)
+            None
+        else
+            let t = ((c#x - a#x) * sy - (c#y - a#y) * sx) / across;
+            let u = ((c#x - a#x) * ry - (c#y - a#y) * rx) / across;
+            if (t >= 0.0 and t < 1.0 and u >= 0.0 and u < 1.0) Some((t, u)) else None
+
+    /// The metre `t` of the way along segment `i`.
+    def metreOn(length: Float64, metres: Vector[Float64], i: Int32, t: Float64): Float64 =
+        let n = Vector.length(metres);
+        let start = nthOf(metres, i);
+        let to = if (i + 1 == n) nthOf(metres, 0) + length else nthOf(metres, i + 1);
+        let metre = start + t * (to - start);
+        if (metre >= length) metre - length else metre
+
+    def nthOf(values: Vector[Float64], i: Int32): Float64 =
+        Vector.nth(i, values) |> Option.getWithDefault(0.0)
+
+    /// How far round the lap `there` stands from `here`, the shorter way, ahead positive.
+    def roundFrom(length: Float64, here: Float64, there: Float64): Float64 =
+        let d = there - here;
+        if (d > length / 2.0) d - length else if (d <= 0.0 - length / 2.0) d + length else d
+
+    /// The line a pass is judged against at `crossing`: the height it draws at a place so
+    /// far from the crossing, from the medians either side of it.
+    def judgedAt(length: Float64, metres: Vector[Float64], heights: Vector[Float64], crossing: Float64): Option[Float64 -> Float64] =
+        let near = List.range(0, Vector.length(metres))
+            |> List.map(k -> (roundFrom(length, crossing, nthOf(metres, k)), nthOf(heights, k)));
+        let within = (lo, hi) -> List.filter(pair -> fst(pair) >= lo and fst(pair) <= hi, near);
+        let before = within(0.0 - deckTo(), 0.0 - deckFrom());
+        let after = within(deckFrom(), deckTo());
+        match (medianOf(List.map(fst, before)), medianOf(List.map(snd, before)), medianOf(List.map(fst, after)), medianOf(List.map(snd, after))) {
+            case (Some(db), Some(hb), Some(da), Some(ha)) => Some(off -> hb + (off - db) / (da - db) * (ha - hb))
+            case _ => None
+        }
+
+    /// The place of the lap nearest to a metre round it.
+    def placeNearest(length: Float64, metres: Vector[Float64], metre: Float64): Int32 =
+        List.range(0, Vector.length(metres))
+            |> List.foldLeft((best, k) ->
+                if (Float64.abs(roundFrom(length, metre, nthOf(metres, k))) < Float64.abs(roundFrom(length, metre, nthOf(metres, best)))) k else best, 0)
+
+    /// How far a pass sags below its line at the crossing, or nothing where it has too few
+    /// heights either side to draw one.
+    def sagAt(length: Float64, metres: Vector[Float64], heights: Vector[Float64], crossing: Float64): Option[Float64] =
+        judgedAt(length, metres, heights, crossing)
+            |> Option.map(line -> {
+                let k = placeNearest(length, metres, crossing);
+                line(roundFrom(length, crossing, nthOf(metres, k))) - nthOf(heights, k)
+            })
+
+    /// A deck laid on whichever of the two passes sags at their crossing, if either does.
+    def deckAt(length: Float64, metres: Vector[Float64], heights: Vector[Float64], first: Float64, second: Float64): Vector[Float64] =
+        let sag = metre -> sagAt(length, metres, heights, metre) |> Option.getWithDefault(0.0);
+        let upper = if (sag(first) >= sag(second)) first else second;
+        if (sag(upper) <= spikeTolerance())
+            heights
+        else
+            match judgedAt(length, metres, heights, upper) {
+                case None => heights
+                case Some(line) => deckOver(length, metres, heights, upper, line)
+            }
+
+    /// The upper pass's heights, a straight line between the places `deckMargin` beyond the
+    /// stretch either side of the crossing that sags below its line.
+    def deckOver(length: Float64, metres: Vector[Float64], heights: Vector[Float64], crossing: Float64, line: Float64 -> Float64): Vector[Float64] =
+        let n = Vector.length(metres);
+        let step = (k, by) -> { let next = k + by; if (next < 0) next + n else if (next >= n) next - n else next };
+        let sags = k -> line(roundFrom(length, crossing, nthOf(metres, k))) - nthOf(heights, k) > spikeTolerance();
+        let centre = placeNearest(length, metres, crossing);
+        let edge = by -> walkWhile(k -> sags(step(k, by)), k -> step(k, by), centre, n);
+        let lo = edge(-1);
+        let hi = edge(1);
+        let apartFrom = (a, b) -> Float64.abs(roundFrom(length, nthOf(metres, a), nthOf(metres, b)));
+        let before = walkWhile(k -> apartFrom(k, lo) < deckMargin(), k -> step(k, -1), step(lo, -1), n);
+        let after = walkWhile(k -> apartFrom(k, hi) < deckMargin(), k -> step(k, 1), step(hi, 1), n);
+        let span = roundAhead(length, nthOf(metres, before), nthOf(metres, after));
+        let low = nthOf(heights, before);
+        let high = nthOf(heights, after);
+        Vector.mapWithIndex((k, height) -> {
+            let on = roundAhead(length, nthOf(metres, before), nthOf(metres, k));
+            if (on > 0.0 and on < span) low + on / span * (high - low) else height
+        }, heights)
+
+    /// How far ahead round the lap `there` stands from `here`.
+    def roundAhead(length: Float64, here: Float64, there: Float64): Float64 =
+        let d = there - here;
+        if (d < 0.0) d + length else d
+
+    /// The place reached by stepping from `k` while `going` holds, at most `limit` steps.
+    def walkWhile(going: Int32 -> Bool, next: Int32 -> Int32, k: Int32, limit: Int32): Int32 =
+        if (limit <= 0 or not going(k)) k else walkWhile(going, next, next(k), limit - 1)
 
     /// How far along a line the heights a spike is judged against reach, either way: wide
     /// enough for the pit 60 m long Le Mans reads at 11.9 km, and at 80 m already cutting

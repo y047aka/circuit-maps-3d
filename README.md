@@ -127,6 +127,9 @@ A height there is the median of the ground returns within 1 m of the place, or 1
 
 **Sampling a circuit adds points to its drawing**: a crest or a dip on a line straight on the plan is a point the thinning keeps.
 
+**Where a lap crosses itself, the upper pass is decked.** A terrain model reads the ground under a bridge, and `despiked` fills a pit a place or two wide; where the lap passes over its own track — Suzuka's figure of eight, at 4,941 m over 2,562 m — the upper pass reads the lower one's height for some 40 m, six metres down, and the medians that would fill a narrow pit stand in it instead, pulling the level approaches down towards it.
+`Survey.bridged` finds every place the lap's line crosses itself on the plan, takes the pass that sags below the line its own heights draw 60 to 110 m either side as the upper one, and lays a straight deck over the stretch that sags, between the heights one model cell beyond it; the lower pass keeps the ground it read. At Suzuka the deck's ends stand within a metre of the bridge OpenStreetMap tags, and it stands 5.8 m over the underpass.
+
 ## The viewer
 
 `viewer/` is an Elm app bundled by Vite (`vite-plugin-elm`), laid out as elm-motorsport-analysis's `app/` is. `nix run .#viewer` installs its packages (`pnpm install --frozen-lockfile`) and starts Vite's dev server over the working tree: every `geometry/<word>.geojson` and `circuits/<word>/` there is listed, read again on every request, so a geometry rewritten by `survey --write` is looked at by reloading the page.
