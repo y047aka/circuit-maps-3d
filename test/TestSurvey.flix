@@ -175,7 +175,7 @@ pub mod TestSurvey {
         // The bridge: the second pass reads the lower one's 100 m for 20 m either side of
         // the crossing, and stands at 106 m everywhere else on it.
         let read = List.map(along -> if (along >= 900.0 and along <= 1100.0 and not underTheBridge(along)) 106.0 else 100.0, eightAlong());
-        let laid = Survey.bridged(eightLength(), eight(), eightAlong(), read);
+        let laid = Survey.bridged(eightLength(), eight(), Nil, eightAlong(), read);
         let heightAt = along -> List.zip(eightAlong(), laid) |> List.find(pair -> fst(pair) == along) |> Option.map(snd) |> Option.getWithDefault(0.0);
         // The upper pass is decked level with its approaches...
         Assert.assertTrue(List.forAll(along -> heightAt(along) == 106.0, 980.0 :: 1000.0 :: 1020.0 :: Nil));
@@ -188,10 +188,22 @@ pub mod TestSurvey {
         )
 
     @Test
+    def testAnAuthoredPlaceIsDeckedWhereTheLapSagsThere(): Unit \ Assert =
+        // A road in a tunnel under the first pass, 300 m round at (100, 0): the model reads
+        // it 6 m down for 20 m either side. No line of the lap's own crosses there, so the
+        // place is the config's to name; named, the pit is decked level, and nothing else
+        // on the lap is touched.
+        let underTheRoad = along -> Float64.abs(along - 300.0) <= 20.0;
+        let read = List.map(along -> if (underTheRoad(along)) 94.0 else 100.0, eightAlong());
+        let road = {x = 100.0, y = 3.0} :: Nil;
+        Assert.assertTrue(Survey.bridged(eightLength(), eight(), Nil, eightAlong(), read) == read);
+        Assert.assertTrue(List.forAll(height -> height == 100.0, Survey.bridged(eightLength(), eight(), road, eightAlong(), read)))
+
+    @Test
     def testACrossingNeitherPassSagsAtIsLeftAsSampled(): Unit \ Assert =
         // Both passes read their own height at the crossing: a model that holds the bridge.
         let read = List.map(along -> if (along >= 900.0 and along <= 1100.0) 106.0 else 100.0, eightAlong());
-        Assert.assertTrue(Survey.bridged(eightLength(), eight(), eightAlong(), read) == read)
+        Assert.assertTrue(Survey.bridged(eightLength(), eight(), Nil, eightAlong(), read) == read)
 
     @Test
     def testSmoothingFlattensASawtoothAndKeepsASlope(): Unit \ Assert =
@@ -341,6 +353,7 @@ pub mod TestSurvey {
                     box = cota#box,
                     pit = cota#pit,
                     bypassed = cota#bypassed,
+                    decks = cota#decks,
                     word = cota#word,
                     timedFrom = cota#timedFrom,
                     timingLine = Some({place = place, within = Some(5.0)}),
@@ -353,6 +366,7 @@ pub mod TestSurvey {
                     box = narrowed#box,
                     pit = narrowed#pit,
                     bypassed = narrowed#bypassed,
+                    decks = narrowed#decks,
                     word = narrowed#word,
                     timedFrom = narrowed#timedFrom,
                     timingLine = Some({place = place, within = None}),
@@ -633,6 +647,7 @@ pub mod TestSurvey {
         box = Some({south = 29.98, west = -97.62, north = 30.06, east = -97.53}),
         pit = pit,
         bypassed = None,
+        decks = None,
         word = "boxy",
         timedFrom = "",
         timingLine = timingLine,
@@ -742,6 +757,7 @@ pub mod TestSurvey {
         box = None,
         pit = None,
         bypassed = bypassed,
+        decks = None,
         word = "turned",
         timedFrom = "",
         timingLine = timingLine,

@@ -51,6 +51,7 @@ Its `file` is `geometry/<word>.geojson`; `TestCircuit` holds it to the word.
 - `timedFrom` — the relation member naming the line the lap is timed across; every metre is measured from it. Leave it `""` where the relation tags no member at the finish line (Monza's roles name the pit-exit light): the lap is then turned at `timingLine`'s place, as a box's is.
 - `timingLine` — the finish line's place (and the `within` the survey may allow). With a `timedFrom` it checks the tagged node; without one it *is* the zero.
 - `elevation` — the height source that covers the circuit's country, if any (`Elevation.Source`).
+- `decks` — where the lap passes over something other than its own track (a road in a tunnel under it), the places, read where OpenStreetMap's road crosses the lap's line: the terrain model reads the ground beneath, and the survey lays a deck there (`Survey.bridged`). The lap's own crossings are found without one. Look for them in the height profile, as a pit some metres deep and tens of metres wide.
 
 **The finish line's place.** The map gives every distance from its finish line and none of its degrees.
 Check a tagged line against the map's Start Line Offset: the relation's `start` node should stand that far after `finish` (Barcelona 127 m against 128, COTA 296.6 against 297).

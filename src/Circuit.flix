@@ -95,6 +95,11 @@ pub mod Circuit {
         pit      = Option[List[Int64]],
         // The ways a relation lists under no role that the lap no longer runs, named by id.
         bypassed = Option[List[Int64]],
+        // The places the lap passes over something other than its own track — a road in
+        // a tunnel under it — where the terrain model reads the ground beneath and the
+        // survey lays a deck (`Survey.bridged`). The lap's own crossings are found on the
+        // line and need no place.
+        decks    = Option[List[Place]],
         // The word the summaries send for the circuit, which names its directory, its
         // kept answer and the file a consumer reads.
         word     = String,
@@ -134,6 +139,7 @@ pub mod Circuit {
         box      = None,
         pit      = None,
         bypassed = None,
+        decks    = None,
         word     = "le_mans",
         timedFrom = "start-finish",
         timingLine = None,
@@ -151,6 +157,7 @@ pub mod Circuit {
         box      = None,
         pit      = None,
         bypassed = None,
+        decks    = None,
         word     = "cota",
         timedFrom = "finish",
         timingLine = Some({place = {lon = -97.6422583, lat = 30.1335278}, within = Some(10.0)}),
@@ -178,6 +185,7 @@ pub mod Circuit {
         box      = None,
         pit      = None,
         bypassed = None,
+        decks    = None,
         word     = "barcelona",
         timedFrom = "finish",
         timingLine = Some({place = {lon = 2.262122, lat = 41.571101}, within = Some(25.0)}),
@@ -199,6 +207,7 @@ pub mod Circuit {
         box      = None,
         pit      = None,
         bypassed = None,
+        decks    = None,
         word     = "monza",
         timedFrom = "",
         timingLine = Some({place = {lon = 9.280768, lat = 45.616101}, within = Some(25.0)}),
@@ -224,6 +233,7 @@ pub mod Circuit {
         box      = Some({south = 35.3397, west = 138.8927, north = 35.3997, east = 138.9527}),
         pit      = Some(148621414i64 :: Nil),
         bypassed = None,
+        decks    = None,
         word     = "fuji",
         timedFrom = "",
         timingLine = Some({place = {lon = 138.926737, lat = 35.371955}, within = Some(25.0)}),
@@ -253,6 +263,7 @@ pub mod Circuit {
         box      = None,
         pit      = None,
         bypassed = None,
+        decks    = None,
         word     = "spa",
         timedFrom = "",
         timingLine = Some({place = {lon = 5.9660150, lat = 50.4431125}, within = Some(10.0)}),
@@ -277,6 +288,7 @@ pub mod Circuit {
         box      = None,
         pit      = None,
         bypassed = None,
+        decks    = None,
         word     = "sao_paulo",
         timedFrom = "finish",
         timingLine = Some({place = {lon = -46.7001274, lat = -23.7032239}, within = Some(10.0)}),
@@ -315,6 +327,7 @@ pub mod Circuit {
         box      = None,
         pit      = None,
         bypassed = Some(176764793i64 :: 1025616646i64 :: 1025616647i64 :: Nil),
+        decks    = None,
         word     = "imola",
         timedFrom = "",
         timingLine = Some({place = {lon = 11.7168418, lat = 44.3440472}, within = Some(25.0)}),
@@ -340,14 +353,19 @@ pub mod Circuit {
     /// boards and elevation profile measure from a point some 300 m after it; neither is
     /// the line the sectors are timed from.
     ///
-    /// Its heights are the GSI's, as Fuji's are. The GSI's model reads the underpass's
-    /// ground on the bridge where the lap crosses itself, and the survey lays a deck there
-    /// (`Survey.bridged`).
+    /// Its heights are the GSI's, as Fuji's are. The GSI's model reads the ground beneath
+    /// wherever the lap passes over something, and the survey lays a deck there
+    /// (`Survey.bridged`): on the bridge where the lap crosses itself, which it finds on its
+    /// own, and 2,026 m round, after the NIPPO corner, where prefectural road 643 (三行庄野線,
+    /// way `34096664`, `tunnel=yes`) passes under the lap. That place is where OpenStreetMap's
+    /// road crosses the lap's line; the lap's own way there, `183391642`, runs on for 240 m
+    /// and tags nothing of the tunnel. The model reads the road six metres down for some 25 m.
     def suzuka(): Circuit = {
         relation = Some(284570i64),
         box      = None,
         pit      = None,
         bypassed = None,
+        decks    = Some({lon = 136.534854, lat = 34.844974} :: Nil),
         word     = "suzuka",
         timedFrom = "",
         timingLine = Some({place = {lon = 136.538549, lat = 34.845075}, within = Some(25.0)}),

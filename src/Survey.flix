@@ -744,7 +744,7 @@ pub mod Survey {
                     let pitAlong = cumulative(walkedPit);
                     let despikedLines = Option.map(each -> {
                         dataset = each#dataset,
-                        lap = roundTheLap((along, heights) -> smoothed(Some(lapLength), along, sigmaOf(each#dataset), despiked(Some(lapLength), along, bridged(lapLength, Option.getWithDefault(Nil, List.init(walkedLap)), along, heights))), lapAlong, each#lap),
+                        lap = roundTheLap((along, heights) -> smoothed(Some(lapLength), along, sigmaOf(each#dataset), despiked(Some(lapLength), along, bridged(lapLength, Option.getWithDefault(Nil, List.init(walkedLap)), decksOf(circuit, parallel), along, heights))), lapAlong, each#lap),
                         pit = smoothed(None, pitAlong, sigmaOf(each#dataset), despiked(None, pitAlong, each#pit))
                     }, lines);
                     let lapHeights = Option.map(each -> each#lap, despikedLines);
@@ -794,9 +794,11 @@ pub mod Survey {
     /// ...to this far, either way. Suzuka's bridge is 37 m long and its approaches level.
     pub def deckTo(): Float64 = 110.0
 
-    /// How far beyond the stretch a deck spans its ends are read: one cell of the coarsest
-    /// model sampled, so that an end is not a cell half on the bridge and half off it.
-    pub def deckMargin(): Float64 = 5.0
+    /// How far beyond the stretch a deck spans its ends are read: two cells of the coarsest
+    /// model sampled, the 5 m GSI's. A place one cell out still reads a cell half over the
+    /// gap — at Suzuka's tunnel 1.5 m low, within `spikeTolerance` of its line and so not
+    /// counted in the sag — and an end read there tilts the whole deck down to it.
+    pub def deckMargin(): Float64 = 10.0
 
     /// A lap's heights with a deck laid where the lap crosses over itself. A terrain model
     /// reads the ground under a bridge, so where a lap passes over its own track — Suzuka's
@@ -814,20 +816,47 @@ pub mod Survey {
     /// `despiked` reads its spikes, and at Suzuka the deck's ends come to within a metre of
     /// the bridge OpenStreetMap tags there.
     ///
+    /// Where the lap passes over something else — a road in a tunnel under it — no
+    /// crossing stands on its own line, and the circuit's config names the place (`decks`):
+    /// the lap is decked at its nearest metre to it as an upper pass is, if it sags there.
+    ///
     /// `points` and `along` are the open lap's places on the plan and how far round it each
-    /// stands, and `length` the lap's, which the last place runs round to the first by.
-    pub def bridged(length: Float64, points: List[Point], along: List[Float64], heights: List[Float64]): List[Float64] =
+    /// stands, `over` the authored places on the same plan, and `length` the lap's, which
+    /// the last place runs round to the first by.
+    pub def bridged(length: Float64, points: List[Point], over: List[Point], along: List[Float64], heights: List[Float64]): List[Float64] =
         let n = List.length(points);
         if (n < 4 or List.length(along) != n or List.length(heights) != n)
             heights
         else
             let at = List.toVector(points);
             let metres = List.toVector(along);
-            crossingsOf(length, at, metres)
+            let crossed = crossingsOf(length, at, metres)
                 |> List.foldLeft((laid, crossing) -> match crossing {
                     case (first, second) => deckAt(length, metres, laid, first, second)
-                }, List.toVector(heights))
+                }, List.toVector(heights));
+            over
+                |> List.map(place -> metreNearest(length, at, metres, place))
+                |> List.foldLeft((laid, metre) -> deckOn(length, metres, laid, metre), crossed)
                 |> Vector.toList
+
+    /// The places a circuit's config says the lap passes over, on the drawing's plane.
+    def decksOf(circuit: Circuit, parallel: Float64): List[Point] =
+        circuit#decks |> Option.getWithDefault(Nil) |> List.map(projectOn(parallel))
+
+    /// The metre round the lap of its line's nearest point to a place on the plan.
+    def metreNearest(length: Float64, at: Vector[Point], metres: Vector[Float64], place: Point): Float64 =
+        let n = Vector.length(at);
+        List.range(0, n)
+            |> List.filterMap(i -> segmentOf(at, i) |> Option.map(pair -> match pair {
+                case (a, b) =>
+                    let dx = b#x - a#x;
+                    let dy = b#y - a#y;
+                    let span = dx * dx + dy * dy;
+                    let t = if (span <= 0.0) 0.0 else Float64.max(0.0, Float64.min(1.0, ((place#x - a#x) * dx + (place#y - a#y) * dy) / span));
+                    (hypot(a#x + t * dx - place#x, a#y + t * dy - place#y), metreOn(length, metres, i, t))
+            }))
+            |> List.foldLeft((best, each) -> if (fst(each) < fst(best)) each else best, (Float64.maxValue(), 0.0))
+            |> snd
 
     /// Every place the open lap's line crosses itself on the plan, as the two metres round
     /// the lap it stands at. A segment runs from each place to the next, and the last from
@@ -917,8 +946,11 @@ pub mod Survey {
     /// A deck laid on whichever of the two passes sags at their crossing, if either does.
     def deckAt(length: Float64, metres: Vector[Float64], heights: Vector[Float64], first: Float64, second: Float64): Vector[Float64] =
         let sag = metre -> sagAt(length, metres, heights, metre) |> Option.getWithDefault(0.0);
-        let upper = if (sag(first) >= sag(second)) first else second;
-        if (sag(upper) <= spikeTolerance())
+        deckOn(length, metres, heights, if (sag(first) >= sag(second)) first else second)
+
+    /// A deck laid at a metre round the lap, if the lap sags there.
+    def deckOn(length: Float64, metres: Vector[Float64], heights: Vector[Float64], upper: Float64): Vector[Float64] =
+        if ((sagAt(length, metres, heights, upper) |> Option.getWithDefault(0.0)) <= spikeTolerance())
             heights
         else
             match judgedAt(length, metres, heights, upper) {
