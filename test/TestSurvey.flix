@@ -140,6 +140,71 @@ pub mod TestSurvey {
         let lap = 103.0 :: 100.0 :: 100.0 :: 100.0 :: 100.0 :: 100.0 :: 100.0 :: 100.0 :: 100.0 :: 100.0 :: 103.0 :: Nil;
         Assert.assertTrue(List.head(Survey.despiked(Some(100.0), along, lap)) == Some(100.0))
 
+    /// A figure of eight in metres, walked every ten: east along y = 0 from -200 to 200,
+    /// up and back west along y = 200, south along x = 0 across the first pass at the
+    /// origin, and home round the south-west. The first pass is the lower; the second
+    /// crosses it 1,000 m round the lap. Every place stands at 100 m but the second pass's
+    /// within 20 m of the crossing, which read the lower pass's ground under the bridge.
+    def eight(): List[Geodesy.Point] =
+        let corners = {x = -200.0, y = 0.0} :: {x = 200.0, y = 0.0} :: {x = 200.0, y = 200.0} :: {x = 0.0, y = 200.0} ::
+            {x = 0.0, y = -200.0} :: {x = -200.0, y = -200.0} :: Nil;
+        let closed = List.append(corners, List.take(1, corners));
+        List.zip(closed, List.drop(1, closed)) |> List.flatMap(pair -> match pair {
+            case (a, b) =>
+                let steps = Float64.truncateToInt32(Float64.round(Geodesy.hypot(b#x - a#x, b#y - a#y) / 10.0));
+                List.range(0, steps) |> List.map(k -> {
+                    let t = Int32.toFloat64(k) / Int32.toFloat64(steps);
+                    {x = a#x + t * (b#x - a#x), y = a#y + t * (b#y - a#y)}
+                })
+        })
+
+    def eightAlong(): List[Float64] =
+        List.mapWithIndex((k, _) -> Int32.toFloat64(k) * 10.0, eight())
+
+    def eightLength(): Float64 = Int32.toFloat64(List.length(eight())) * 10.0
+
+    def underTheBridge(along: Float64): Bool = Float64.abs(along - 1000.0) <= 20.0
+
+    @Test
+    def testTheLapCrossesItselfWhereTheEightDoes(): Unit \ Assert =
+        let crossings = Survey.crossingsOf(eightLength(), List.toVector(eight()), List.toVector(eightAlong()));
+        Assert.assertTrue(crossings == (200.0, 1000.0) :: Nil)
+
+    @Test
+    def testTheUpperPassIsDeckedAndTheLowerLeftAsSampled(): Unit \ Assert =
+        // The bridge: the second pass reads the lower one's 100 m for 20 m either side of
+        // the crossing, and stands at 106 m everywhere else on it.
+        let read = List.map(along -> if (along >= 900.0 and along <= 1100.0 and not underTheBridge(along)) 106.0 else 100.0, eightAlong());
+        let laid = Survey.bridged(eightLength(), eight(), Nil, eightAlong(), read);
+        let heightAt = along -> List.zip(eightAlong(), laid) |> List.find(pair -> fst(pair) == along) |> Option.map(snd) |> Option.getWithDefault(0.0);
+        // The upper pass is decked level with its approaches...
+        Assert.assertTrue(List.forAll(along -> heightAt(along) == 106.0, 980.0 :: 1000.0 :: 1020.0 :: Nil));
+        // ...the lower one keeps the ground it read, and nothing else is touched.
+        Assert.assertTrue(heightAt(200.0) == 100.0);
+        Assert.assertTrue(
+            List.zip(eightAlong(), List.zip(read, laid))
+                |> List.filter(pair -> not underTheBridge(fst(pair)))
+                |> List.forAll(pair -> fst(snd(pair)) == snd(snd(pair)))
+        )
+
+    @Test
+    def testAnAuthoredPlaceIsDeckedWhereTheLapSagsThere(): Unit \ Assert =
+        // A road in a tunnel under the first pass, 300 m round at (100, 0): the model reads
+        // it 6 m down for 20 m either side. No line of the lap's own crosses there, so the
+        // place is the config's to name; named, the pit is decked level, and nothing else
+        // on the lap is touched.
+        let underTheRoad = along -> Float64.abs(along - 300.0) <= 20.0;
+        let read = List.map(along -> if (underTheRoad(along)) 94.0 else 100.0, eightAlong());
+        let road = {x = 100.0, y = 3.0} :: Nil;
+        Assert.assertTrue(Survey.bridged(eightLength(), eight(), Nil, eightAlong(), read) == read);
+        Assert.assertTrue(List.forAll(height -> height == 100.0, Survey.bridged(eightLength(), eight(), road, eightAlong(), read)))
+
+    @Test
+    def testACrossingNeitherPassSagsAtIsLeftAsSampled(): Unit \ Assert =
+        // Both passes read their own height at the crossing: a model that holds the bridge.
+        let read = List.map(along -> if (along >= 900.0 and along <= 1100.0) 106.0 else 100.0, eightAlong());
+        Assert.assertTrue(Survey.bridged(eightLength(), eight(), Nil, eightAlong(), read) == read)
+
     @Test
     def testSmoothingFlattensASawtoothAndKeepsASlope(): Unit \ Assert =
         let along = List.map(i -> Int32.toFloat64(i) * 10.0, List.range(0, 21));
@@ -288,6 +353,7 @@ pub mod TestSurvey {
                     box = cota#box,
                     pit = cota#pit,
                     bypassed = cota#bypassed,
+                    decks = cota#decks,
                     word = cota#word,
                     timedFrom = cota#timedFrom,
                     timingLine = Some({place = place, within = Some(5.0)}),
@@ -300,6 +366,7 @@ pub mod TestSurvey {
                     box = narrowed#box,
                     pit = narrowed#pit,
                     bypassed = narrowed#bypassed,
+                    decks = narrowed#decks,
                     word = narrowed#word,
                     timedFrom = narrowed#timedFrom,
                     timingLine = Some({place = place, within = None}),
@@ -509,7 +576,7 @@ pub mod TestSurvey {
     @Test
     def testParseRefusesWhatItCannotSurvey(): Unit \ Assert =
         Assert.assertTrue(argumentRefused("survey reads one circuit", Survey.parse(Nil)));
-        Assert.assertTrue(argumentRefused("no circuit is surveyed under 'qatar': known are cota, le_mans, barcelona, monza, fuji, spa, sao_paulo, imola", Survey.parse("qatar" :: Nil)));
+        Assert.assertTrue(argumentRefused("no circuit is surveyed under 'qatar': known are cota, le_mans, barcelona, monza, fuji, spa, sao_paulo, imola, suzuka", Survey.parse("qatar" :: Nil)));
         Assert.assertTrue(argumentRefused("option '--answer' requires an argument", Survey.parse("--answer" :: Nil)));
         // A flag is no file: `--answer --write` is a reader who meant something else, and
         // the survey that read it as a path would report a file that cannot be opened.
@@ -580,6 +647,7 @@ pub mod TestSurvey {
         box = Some({south = 29.98, west = -97.62, north = 30.06, east = -97.53}),
         pit = pit,
         bypassed = None,
+        decks = None,
         word = "boxy",
         timedFrom = "",
         timingLine = timingLine,
@@ -689,6 +757,7 @@ pub mod TestSurvey {
         box = None,
         pit = None,
         bypassed = bypassed,
+        decks = None,
         word = "turned",
         timedFrom = "",
         timingLine = timingLine,

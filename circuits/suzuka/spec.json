@@ -1,0 +1,21 @@
+{
+  "circuit": "Suzuka Circuit",
+  "season": 2026,
+  "issued": "2026-11",
+  "lengths": {
+    "centerline": { "metres": 5807, "printed": "フルコース 5.807km（4輪）" }
+  },
+  "lines": {
+    "intermediate1": { "metres": 1658, "sums": ["S1"] },
+    "intermediate2": { "metres": 2594, "sums": ["S1", "S2"] },
+    "intermediate3": { "metres": 4724, "sums": ["S1", "S2", "S3"] }
+  },
+  "drawn": ["Finish Line", "Start", "Sector 1", "Sector 2", "Sector 3 (SPEED TRAP)", "Sector 4"],
+  "sectors": [
+    { "name": "S1", "from": "フィニッシュライン", "to": "逆バンク", "metres": 1658, "printed": "区間1（Sector 1） 1,658m" },
+    { "name": "S2", "from": "逆バンク", "to": "デグナーカーブ立ち上がり", "metres": 936, "printed": "区間2（Sector 2） 936m" },
+    { "name": "S3", "from": "デグナーカーブ立ち上がり", "to": "Umamusume 130R 200m手前", "metres": 2130, "printed": "区間3（Sector 3） 2,130m" },
+    { "name": "S4", "from": "Umamusume 130R 200m手前", "to": "フィニッシュライン", "metres": 1084, "printed": "区間4（Sector 4） 1,084m" }
+  ],
+  "corners": 18
+}

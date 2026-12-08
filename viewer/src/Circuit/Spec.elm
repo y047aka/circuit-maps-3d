@@ -75,11 +75,29 @@ centerline spec =
     lookup "centerline" spec.lengths
 
 
-{-| Both intermediate lines, or neither: the pair the geometry's `sectors` are implied by.
+{-| The intermediate lines the geometry's `sectors` are implied by: `intermediate1`,
+`intermediate2` and every line numbered after them without a gap, as `Circuit.figuresOf`
+reads them; they imply one sector more than there are lines. Fewer than two is none.
 -}
-intermediates : Spec -> Maybe ( Float, Float )
+intermediates : Spec -> Maybe (List Float)
 intermediates spec =
-    Maybe.map2 Tuple.pair (lookup "intermediate1" spec.lines) (lookup "intermediate2" spec.lines)
+    let
+        from n =
+            case lookup ("intermediate" ++ String.fromInt n) spec.lines of
+                Just metres ->
+                    metres :: from (n + 1)
+
+                Nothing ->
+                    []
+
+        lines =
+            from 1
+    in
+    if List.length lines < 2 then
+        Nothing
+
+    else
+        Just lines
 
 
 lookup : String -> List ( String, Figure ) -> Maybe Float

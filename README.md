@@ -13,6 +13,7 @@ Each circuit's inputs — the spec the geometry was laid from, and the evidence 
 | `monza` | Autodromo Nazionale di Monza | Lombardia DTM 5x5 |
 | `sao_paulo` | Autódromo José Carlos Pace | PMSP LiDAR 2017 |
 | `spa` | Circuit de Spa-Francorchamps | SPW MNT |
+| `suzuka` | Suzuka Circuit | GSI |
 
 ## Layout
 
@@ -42,7 +43,7 @@ One `FeatureCollection` in EPSG:4326, holding:
   - `circuit`, `basis`, `source` (the OpenStreetMap relation), `license` (`ODbL`), `surveyed_at`, `direction`;
   - `lap_length_m` — the published lap; `surveyed_length_m` — what OpenStreetMap's line measured before it was stretched to it;
   - `metres` — point for point, how far round the lap each stands, in the published metres;
-  - `sectors` — the stretches the map's intermediate lines imply, and the map they came from, where the map gives them;
+  - `sectors` — the stretches the map's intermediate lines imply (three, or four at Suzuka), and the map they came from, where the map gives them;
   - `frame` — the origin and parallel every point is projected through to metres; a consumer projecting the degrees itself uses this frame rather than choosing its own (`src/Geodesy.flix`, on a sphere of 6,371,008.8 m);
   - where the circuit has heights, `elevation` — their source, licence and datum — and `elevation_m`, point for point, the height of each.
 - one `pit_lane` `LineString`, with no metres, and `elevation_m` where the outline carries heights.
@@ -105,12 +106,25 @@ The frame's origin is the survey's north-west corner, so the drawing never falls
 `circuits/<word>/spec.json` is what the latest of the series' circuit maps prints, read off it by hand; the PDF stays out of the repository, since the maps are not to be redistributed, and the spec keeps the season, the date the map was issued and the circuit's full name.
 A new map replaces the spec, and the geometry is re-laid from it with `regenerate --write`.
 `Circuit.figuresOf` refuses a spec whose lines do not stand in the order a car reaches them, every one before the finish line closes the lap.
-A map gives its finish line no degrees, so where OpenStreetMap tags none at the line the authored place is read off the map's drawing laid over the survey; the config of each such circuit (Monza, Fuji, Imola) says how, and how near. Where the relation tags its own line, the map's Start Line Offset is its own check on the reading: the two nodes should stand that far apart along the lap, as São Paulo's tagged `start` and `finish` do at 60.04 m against the map's 60.2 m, as Barcelona's and COTA's tagged pair do at 127 against 128 and 296.6 against 297, and as the node behind Spa's lone `start` node does at 123.9 against 122.
+A map gives its finish line no degrees, so where OpenStreetMap tags none at the line the authored place is read off the map's drawing laid over the survey; the config of each such circuit (Monza, Fuji, Imola, Suzuka) says how, and how near. Where the relation tags its own line, the map's Start Line Offset is its own check on the reading: the two nodes should stand that far apart along the lap, as São Paulo's tagged `start` and `finish` do at 60.04 m against the map's 60.2 m, as Barcelona's and COTA's tagged pair do at 127 against 128 and 296.6 against 297, and as the node behind Spa's lone `start` node does at 123.9 against 122.
 A lone `start` node is the map's Start Line at Spa and at Imola, where the map's drawing puts its finish line 229 m before `start` against the 218 m Start Line Offset the map prints; which of the two lines a lone `start` names is the map's drawing's to say, and the config comment records it.
 Every figure is kept twice, as `metres` and as the map printed it, because the print carries the precision the map was written to (0.01 m at Le Mans, whole metres elsewhere) and its decimal comma.
 `lengths` and `lines` hold only what the map gives a distance for, every line measured from the finish line; `drawn` names what it draws without one, and lists such as Le Mans's timing loops are kept in the map's own order.
 `sectors` and Le Mans's `zones` are the stretches the map colours, each bounded by the drawn labels its colour changes at.
 A map's figures need not agree with one another: Lap by Pits should be the centreline less the track between Pit In and Pit Out plus the pit lane, and 2026's Fuji map misses that by 9 m and Barcelona's by 5.2 m. São Paulo's 2026 map misses it by 3 m and Spa's by 48 m, and at Spa Pit In - Pit Out (386.6 m) is all but the track between its own Pit In and Pit Out lines (386.4 m); the spec keeps what the map prints either way.
+Suzuka's course guide prints its four sectors' lengths and no line's distance, and they add up to 5,808 m against the 5,807 m it prints for the lap: its lines are the sums of the lengths before them, and its fourth sector is the 1,083 m the lap leaves, not the 1,084 m printed. It prints no pit lane figure at all, so its spec carries none.
+
+**Open: where Suzuka's Sector 3 ends.** The course guide's printed lengths and its drawing disagree on where Sector 3 ends and Sector 4 begins, by some 110 m, and the spec keeps the printed lengths until race data settles it:
+
+| Source | Sector 3 ends | S3 / S4 |
+| --- | --- | --- |
+| The printed lengths, S1 + S2 + S3 — **the spec's `intermediate3`** | 4,724 m | 2,130 / 1,083 m |
+| The sector map's Sector 3 (SPEED TRAP) line, laid over the survey | about 4,835 m | about 2,240 / 970 m |
+| The guide's words, "Umamusume 130R 200m手前": the main map's 200 m board before 130R | about 4,845 m | about 2,250 / 960 m |
+
+The sector map's other lines agree with the printed lengths (`Circuit.suzuka`), so the question is the Sector 3 line alone, and moving it moves no other line.
+The drawn line stands where the words put it, 200 m before 130R. At the printed 4,724 m it would stand some 320 m before 130R, further along the West Straight from the board than anything in the guide says. The printed lengths may have been measured along another line than the centreline, or the drawing and the words may be the ones out of date.
+To settle it from a race: on the West Straight a car covers 110 m in about 1.3 s at 300 km/h, so a series' published sector times say which line it times to. Read the S3 and S4 times of laps by one car alongside its speed trap or its telemetry, or set the share of the lap each sector takes against the shares the two lines would give. If the drawn line is the one timed to, `lines.intermediate3.metres` becomes that figure (keeping `sums` honest, as a line read off the drawing rather than summed), the drawing's reading is recorded here in place of this note, and `regenerate suzuka --write` re-lays the sectors.
 
 ## The heights
 
@@ -125,6 +139,8 @@ A height there is the median of the ground returns within 1 m of the place, or 1
 
 **Sampling a circuit adds points to its drawing**: a crest or a dip on a line straight on the plan is a point the thinning keeps.
 
+**Where the lap passes over its own track or a road, it is decked**, since a terrain model reads the ground beneath, a pit too wide for `despiked`: the lap's own crossings are found on its line, and anything else it passes over is a place its config names (`decks`); how is `Survey.bridged`'s.
+
 ## The viewer
 
 `viewer/` is an Elm app bundled by Vite (`vite-plugin-elm`), laid out as elm-motorsport-analysis's `app/` is. `nix run .#viewer` installs its packages (`pnpm install --frozen-lockfile`) and starts Vite's dev server over the working tree: every `geometry/<word>.geojson` and `circuits/<word>/` there is listed, read again on every request, so a geometry rewritten by `survey --write` is looked at by reloading the page.
@@ -133,7 +149,7 @@ The circuit is named by the URL's fragment (`#le_mans`).
 
 - **The drawing** is elm-motorsport-analysis's `Motorsport.Chart.Tracker3d` ported without the race: the lap raised on its heights, seen through a perspective camera, projected through the file's own `frame` with the same `Geodesy`/`Shape`/`Relief` a consumer uses. Drag to turn, right- or shift-drag to pan, scroll to zoom; the heights can be drawn up to ten times over.
 - **Over it**: the sectors in the spec's colours, every line the spec places, the pit lane, every surveyed point, arrows that say which way the lap runs, and a cursor round the lap shared with the height profile below.
-- **The checks** in the sidebar read the file against this README's profile and against its spec — metres, closure, lap length, sectors against i1/i2, heights per point, the `direction` against the way the line actually runs, the steepest gradient over 20 m, the widest gap between points, whether the pit lane meets the lap. They are questions for a reviewer, not the fence: `src/Geometry.flix` and `nix run .#fence` are what refuse.
+- **The checks** in the sidebar read the file against this README's profile and against its spec — metres, closure, lap length, sectors against the intermediate lines, heights per point, the `direction` against the way the line actually runs, the steepest gradient over 20 m, the widest gap between points, whether the pit lane meets the lap. They are questions for a reviewer, not the fence: `src/Geometry.flix` and `nix run .#fence` are what refuse.
 - **`--base <ref>`** draws the geometry as that ref holds it (`git show`) beside the working tree's, dashed orange, in the 3D drawing and the profile — `--base main` on a branch that moves a circuit shows what moved. `diff` measures the move; this shows it.
 
 `viewer/data.ts` is the one reading of those files, behind both the dev server and the build (`vite.config.ts`'s `circuit-data` plugin): it answers only those paths and only for a word of `[a-z0-9_]`, and the dev server listens on 127.0.0.1 alone. `--base` reaches Vite as `VIEWER_BASE`.

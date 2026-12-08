@@ -535,7 +535,7 @@ sectorsOf geometry spec track =
                     , label = Maybe.map .name (nameAt i) |> Maybe.withDefault ("S" ++ String.fromInt (i + 1))
                     , colour =
                         Maybe.andThen .colour (nameAt i)
-                            |> Maybe.withDefault (List.drop (modBy 3 i) defaultSectorColours |> List.head |> Maybe.withDefault "#fff")
+                            |> Maybe.withDefault (List.drop (modBy (List.length defaultSectorColours) i) defaultSectorColours |> List.head |> Maybe.withDefault "#fff")
                     }
                 )
                 (List.range 0 (List.length stretches - 1))
@@ -548,7 +548,7 @@ sectorsOf geometry spec track =
 
 defaultSectorColours : List String
 defaultSectorColours =
-    [ "#175dd7", "#e2d702", "#e20258" ]
+    [ "#175dd7", "#e2d702", "#e20258", "#14b86a" ]
 
 
 lineLabel : String -> String
@@ -563,17 +563,15 @@ lineLabel name =
         "pitIn" ->
             "Pit in"
 
-        "intermediate1" ->
-            "i1"
-
-        "intermediate2" ->
-            "i2"
-
         "topSpeed" ->
             "TS"
 
         other ->
-            other
+            if String.startsWith "intermediate" other then
+                "i" ++ String.dropLeft (String.length "intermediate") other
+
+            else
+                other
 
 
 lineColour : String -> String
@@ -588,14 +586,12 @@ lineColour name =
         "pitIn" ->
             "#7dd3fc"
 
-        "intermediate1" ->
-            "#f8fafc"
+        other ->
+            if String.startsWith "intermediate" other then
+                "#f8fafc"
 
-        "intermediate2" ->
-            "#f8fafc"
-
-        _ ->
-            "#c4b5fd"
+            else
+                "#c4b5fd"
 
 
 

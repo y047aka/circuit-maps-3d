@@ -82,7 +82,7 @@ pub mod TestCircuit {
             )
         }
 
-    /// A record as a map gives it: the centreline, and the two intermediate lines.
+    /// A record as an F1-style map gives it: the centreline, and the two intermediate lines.
     def record(lines: String): String =
         "{\"circuit\": \"A circuit\", \"season\": 2026, \"lengths\": {\"centerline\": {\"metres\": 13625.70, \"printed\": \"Centerline: 13.625,70 m\"}}, \"lines\": {${lines}}}"
 
@@ -108,6 +108,34 @@ pub mod TestCircuit {
             case Err(problem) => Assert.assertTrueWithMsg(false, problem)
             case Ok(figures)  => Assert.assertTrue(Option.isEmpty(figures#published))
         }
+
+    @Test
+    def testAThirdIntermediateLineImpliesAFourthStretch(): Unit \ Assert =
+        let three = "\"intermediate1\": {\"metres\": 1658}, \"intermediate2\": {\"metres\": 2594}, \"intermediate3\": {\"metres\": 4724}";
+        match Circuit.figuresOf(suzuka(three)) {
+            case Err(problem) => Assert.assertTrueWithMsg(false, problem)
+            case Ok(figures) =>
+                Assert.assertTrue(
+                    Option.map(published -> published#stretches, figures#published) == Some(1658.0 :: 936.0 :: 2130.0 :: 1083.0 :: Nil)
+                )
+        }
+
+    @Test
+    def testALineNumberedPastAMissingOneIsRefused(): Unit \ Assert =
+        let gap = "\"intermediate1\": {\"metres\": 1658}, \"intermediate3\": {\"metres\": 4724}";
+        match Circuit.figuresOf(suzuka(gap)) {
+            case Err(problem) => Assert.assertTrue(String.contains({substr = "lines.intermediate2"}, problem))
+            case Ok(_)        => Assert.assertTrue(false)
+        }
+
+    @Test
+    def testAThirdLineOutOfOrderIsRefused(): Unit \ Assert =
+        let behind = "\"intermediate1\": {\"metres\": 1658}, \"intermediate2\": {\"metres\": 2594}, \"intermediate3\": {\"metres\": 2000}";
+        Assert.assertTrue(Result.isErr(Circuit.figuresOf(suzuka(behind))))
+
+    /// A four-sector record on a 5,807 m lap.
+    def suzuka(lines: String): String =
+        "{\"circuit\": \"A circuit\", \"season\": 2026, \"lengths\": {\"centerline\": {\"metres\": 5807}}, \"lines\": {${lines}}}"
 
     @Test
     def testARecordWithNoCentrelineIsRefused(): Unit \ Assert =
