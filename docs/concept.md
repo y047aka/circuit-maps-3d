@@ -1,6 +1,6 @@
 # The concept: agents survey, the fence checks, people approve
 
-This is the direction the project is moving in, and why; it is not yet built.
+This is the direction the project is moving in, and why; what of it is built is marked done.
 `README.md` says what the project is today, and `docs/adding-a-circuit.md` the steps a circuit joins by.
 Where this and they disagree, they describe what runs, and this what is planned.
 
@@ -65,10 +65,28 @@ They are to be split along what the repository means by them, as user-defined ef
 With `fence` and `regenerate` entered at `\ KeptInputs` alone, the compiler holds that the fence can neither write nor fetch.
 The rule that the asking stays in the command and the reading in a module that opens nothing becomes a type rather than a convention, and tests hand fixtures in as handlers.
 
-### 2. A CLI that starts at once
+### 2. A CLI that starts at once — done
 
 An agent runs a command dozens of times in a session, so a compile on every run is the cost that matters.
-The flake is to build the jar once and keep it, compiling again only when `src/` changes; the run time is measured before and after.
+`nix run .#geometry` and `.#fence` now run a jar compiled once and kept, compiling again only when the sources change (`README.md`, "The pipeline runs from a kept jar").
+Measured on one machine, without the some 3 s Nix takes to evaluate the flake of a dirty tree:
+
+| Run | `flix run` | Kept jar |
+| --- | --- | --- |
+| `--help` | 10.9 s | 0.16 s |
+| `survey suzuka` | 10.4 s | 0.56 s |
+| The fence, every circuit | 111.8 s | some 9 s |
+| Compiling the jar, once per change to the sources | — | some 11 s |
+
+A class-data archive (`-XX:+AutoCreateSharedArchive`) took some 0.1 s more off a run, and was left out as not worth a second file to keep.
+
+### Code owners and `main`'s ruleset
+
+`.github/CODEOWNERS` names the rules — `src/` but for the circuits' records in `src/Circuit.flix`, `test/`, `.github/`, the flake, the Flix project's files and the viewer's checks — and `.github/pull_request_template.md` asks every pull request what kind of change it is, what the fence said, which signatures changed and which judgements it made.
+Code owners only bind once `main` requires them, which is a setting of the repository and not a file: a ruleset on `main` requiring a pull request, the `test` check, and a code owner's review, with the repository's admins allowed to bypass it through a pull request.
+With one maintainer, the owner cannot approve a pull request opened under their own account, an agent's included: a change to the rules is then merged only by bypassing the ruleset, deliberately and on the record, while a change to data alone needs no owner's review at all. That is the distinction the principles ask for.
+
+The check that a pull request does not carry data and rules together waits for phase 4: until the lists in `test/` that name every circuit are read off the directories, adding a circuit touches both.
 
 ### 3. Output an agent reads
 
@@ -96,7 +114,7 @@ The flake is to build the jar once and keep it, compiling again only when `src/`
 
 | Phase | Work | Why first |
 | --- | --- | --- |
-| 1 | Measure the CLI's start; keep the built jar. Code owners and branch protection | Small, and everything after rests on it |
+| 1 | Measure the CLI's start; keep the built jar. Code owners and branch protection — **done**, but for the ruleset, which is a setting | Small, and everything after rests on it |
 | 2 | Split the effects; `Publish` apart | The fence's properties held by the compiler |
 | 3 | `--json`; the Elm checks run headless | The agent reads its evidence |
 | 4 | `config.json`, `decisions.json`; the skills in the repository | Memory across sessions; data apart from rules |
@@ -116,6 +134,5 @@ The alternatives were weighed against what the repository needs, and São Paulo 
 
 ## Open questions
 
-- How long the CLI takes to start once the jar is kept, and whether it is enough for an agent's loop.
 - Whether Flix's user-defined effects and handlers carry the split in phase 1 without making the pipeline's code harder to read.
 - How the `fit` threshold is chosen: from the residuals of the circuits whose lines are tagged in OpenStreetMap, where the answer is known.

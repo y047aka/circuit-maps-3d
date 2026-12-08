@@ -1,0 +1,19 @@
+# The rules: what the pipeline computes, what refuses and checks it, and what
+# builds and runs them. A change here is a change to every circuit at once, and
+# needs the owner's review once `main`'s ruleset requires code owners
+# (docs/concept.md). A circuit's own change — `circuits/<word>/`,
+# `geometry/<word>.geojson`, its record in `src/Circuit.flix` — is data and is
+# owned by no one here; the lists in `test/` that name every circuit are the one
+# overlap, until they are read off the directories.
+
+/src/                            @y047aka
+/test/                           @y047aka
+/.github/                        @y047aka
+/flake.nix                       @y047aka
+/flake.lock                      @y047aka
+/flix.toml                       @y047aka
+/packages.lock                   @y047aka
+/viewer/src/Circuit/Checks.elm   @y047aka
+
+# The circuits' records, data until they move to `circuits/<word>/config.json`.
+/src/Circuit.flix

@@ -33,7 +33,47 @@
             '';
           };
 
-        geometryApp = mkGeometryApp "geometry" [ ] ''flix run -- "$@"'';
+        # The pipeline compiled once and kept. `flix run` compiles on every run, some
+        # 10 s, where the compiled jar answers in well under one, and an agent runs the
+        # pipeline dozens of times a session. `kept_jar` sets `jar` to the jar compiled
+        # from the sources as they stand, compiling it first if it is not kept yet.
+        # It is kept under the user's cache, named by a digest of everything compiled
+        # into it: the Flix it was built by, every `.flix` under `src/`, `flix.toml` and
+        # `packages.lock`. A changed source is so a new jar, never a stale one, and
+        # checkouts at one revision share it; a jar unused for 14 days is removed.
+        # Called as a statement, not in `$(...)`, so a failed compile stops the run.
+        jarInputs = [ pkgs.jre pkgs.coreutils pkgs.findutils pkgs.util-linux ];
+        keptJar = ''
+          kept_jar() {
+            local digest cache
+            digest=$({
+              echo "${flix}"
+              find src -type f -name '*.flix' -print0 | LC_ALL=C sort -z | xargs -0 sha256sum
+              sha256sum flix.toml packages.lock
+            } | sha256sum | cut -c1-16)
+            cache="''${XDG_CACHE_HOME:-$HOME/.cache}/circuit-maps-3d"
+            jar="$cache/geometry-$digest.jar"
+            mkdir -p "$cache"
+            exec 9>"$cache/.lock"
+            flock 9
+            if [ ! -f "$jar" ]; then
+              echo "compiling the pipeline into $jar" >&2
+              rm -f artifact/*.jar
+              flix build-fatjar >&2
+              cp artifact/*.jar "$jar.part"
+              mv "$jar.part" "$jar"
+              find "$cache" -name 'geometry-*.jar' -mtime +14 -delete
+            fi
+            exec 9>&-
+            touch "$jar"
+          }
+        '';
+
+        geometryApp = mkGeometryApp "geometry" jarInputs ''
+          ${keptJar}
+          kept_jar
+          java -jar "$jar" "$@"
+        '';
 
         # `flix test` reads fixtures; `check-sources.mjs` reads the project's own
         # sources for the facts no pure @Test can reach.
@@ -41,12 +81,15 @@
 
         # Every kept answer re-surveyed against the published bytes, never with
         # `--write`: a fence that rewrites what it fences passes by construction.
-        fenceApp = mkGeometryApp "fence" [ ] ''
+        # Compiled once, by `kept_jar`, for every run it makes.
+        fenceApp = mkGeometryApp "fence" jarInputs ''
+          ${keptJar}
+          kept_jar
           words=$(find circuits -mindepth 2 -maxdepth 2 -name overpass.json | cut -d/ -f2 | sort)
           for word in $words; do
-            flix run -- survey "$word"
+            java -jar "$jar" survey "$word"
           done
-          flix run -- regenerate
+          java -jar "$jar" regenerate
         '';
 
         # The viewer, `viewer/`: an Elm app bundled by Vite, the only npm project here.
