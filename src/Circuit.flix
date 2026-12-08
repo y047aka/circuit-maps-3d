@@ -346,22 +346,19 @@ pub mod Circuit {
     /// gives it no degrees: the guide's sector map, laid over the survey at 1.4 m a pixel,
     /// draws its finish line here, and draws the Sector 1 and Sector 2 lines 15 m past and
     /// 14 m short of the 1,658 m and 2,594 m its printed sector lengths put them at; the
-    /// place is good to some 20 m. Its Sector 3 line is drawn 111 m past the 4,724 m the
-    /// printed lengths put it at, where the guide's words put it — 200 m before 130R — so
-    /// the printed lengths and the drawing disagree there, and the spec keeps the lengths
-    /// until race data says which line is timed to (README, "Open: where Suzuka's Sector 3
+    /// place is good to some 20 m. Its Sector 3 line is drawn some 110 m past where the
+    /// printed lengths put it, which the spec keeps (README, "Open: where Suzuka's Sector 3
     /// ends").
     /// The guide's main map draws its Start some 180 m after this line, and its kilometre
     /// boards and elevation profile measure from a point some 300 m after it; neither is
     /// the line the sectors are timed from.
     ///
-    /// Its heights are the GSI's, as Fuji's are. The GSI's model reads the ground beneath
-    /// wherever the lap passes over something, and the survey lays a deck there
-    /// (`Survey.bridged`): on the bridge where the lap crosses itself, which it finds on its
-    /// own, and 2,026 m round, after the NIPPO corner, where prefectural road 643 (三行庄野線,
-    /// way `34096664`, `tunnel=yes`) passes under the lap. That place is where OpenStreetMap's
-    /// road crosses the lap's line; the lap's own way there, `183391642`, runs on for 240 m
-    /// and tags nothing of the tunnel. The model reads the road six metres down for some 25 m.
+    /// Its heights are the GSI's, as Fuji's are, decked (`Survey.bridged`) where the lap
+    /// crosses itself, 4,941 m over 2,562 m — the deck's ends come within a metre of the
+    /// bridge OpenStreetMap tags — and at `decks`, 2,026 m round after the NIPPO corner,
+    /// where prefectural road 643 (三行庄野線, way `34096664`, `tunnel=yes`) passes under
+    /// the lap and the model reads it six metres down for some 25 m. The place is where
+    /// that road crosses the lap's line; the lap's own way, `183391642`, tags no tunnel.
     def suzuka(): Circuit = {
         relation = Some(284570i64),
         box      = None,
@@ -393,10 +390,7 @@ pub mod Circuit {
         keptIn(circuit, specName())
 
     /// A spec read: the centreline is the lap, and the intermediate lines, where the
-    /// map gives two or more, imply the stretches between them — three from `intermediate1`
-    /// and `intermediate2`, as an F1-style map times its lap, and one more for every line
-    /// numbered after them, as Japan's national series time Suzuka in four. A line numbered
-    /// past one the spec leaves out, and lines out of order, are refused.
+    /// map gives two or more, imply the stretches between them.
     /// A stretch is the difference of two printed distances, and is held to the hundredth
     /// of a metre the most precise map prints, so that it is written as the map prints it
     /// and not as the double the subtraction left.
@@ -445,7 +439,6 @@ pub mod Circuit {
                     Ok(lines)
             })
 
-    /// The distances between each line and the next.
     def between(stops: List[Float64]): List[Float64] =
         List.zip(stops, List.drop(1, stops)) |> List.map(pair -> match pair { case (one, next) => next - one })
 

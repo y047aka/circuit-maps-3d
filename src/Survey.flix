@@ -796,15 +796,13 @@ pub mod Survey {
 
     /// How far beyond the stretch a deck spans its ends are read: two cells of the coarsest
     /// model sampled, the 5 m GSI's. A place one cell out still reads a cell half over the
-    /// gap — at Suzuka's tunnel 1.5 m low, within `spikeTolerance` of its line and so not
-    /// counted in the sag — and an end read there tilts the whole deck down to it.
+    /// gap, too little to count in the sag, and an end read there tilts the deck down to it.
     pub def deckMargin(): Float64 = 10.0
 
     /// A lap's heights with a deck laid where the lap crosses over itself. A terrain model
     /// reads the ground under a bridge, so where a lap passes over its own track — Suzuka's
-    /// figure of eight — the upper line reads the lower one's height, a pit some 40 m wide
-    /// and six deep, too wide for `despiked` to fill: its medians stand in the pit, and the
-    /// level approaches either side are pulled down towards it instead.
+    /// figure of eight — the upper line reads the lower one's height, a pit too wide for
+    /// `despiked` to fill: its medians stand in the pit and pull the approaches down to it.
     ///
     /// At each place the lap's line crosses itself on the plan, each of its two passes is
     /// laid against the line joining the medians of its heights `deckFrom` to `deckTo`
@@ -813,8 +811,7 @@ pub mod Survey {
     /// as it was sampled. The upper pass's heights are its own out to where they stop
     /// sagging, and a straight line between the heights `deckMargin` beyond that inside —
     /// the deck. The crossings are read off the line rather than off a `bridge` tag, as
-    /// `despiked` reads its spikes, and at Suzuka the deck's ends come to within a metre of
-    /// the bridge OpenStreetMap tags there.
+    /// `despiked` reads its spikes.
     ///
     /// Where the lap passes over something else — a road in a tunnel under it — no
     /// crossing stands on its own line, and the circuit's config names the place (`decks`):

@@ -111,7 +111,6 @@ pub mod TestCircuit {
 
     @Test
     def testAThirdIntermediateLineImpliesAFourthStretch(): Unit \ Assert =
-        // Suzuka as Japan's national series time it: four sectors, three lines.
         let three = "\"intermediate1\": {\"metres\": 1658}, \"intermediate2\": {\"metres\": 2594}, \"intermediate3\": {\"metres\": 4724}";
         match Circuit.figuresOf(suzuka(three)) {
             case Err(problem) => Assert.assertTrueWithMsg(false, problem)

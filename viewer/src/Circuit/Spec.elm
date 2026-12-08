@@ -77,8 +77,7 @@ centerline spec =
 
 {-| The intermediate lines the geometry's `sectors` are implied by: `intermediate1`,
 `intermediate2` and every line numbered after them without a gap, as `Circuit.figuresOf`
-reads them -- three sectors from two lines, four at Suzuka from three. Fewer than two is
-none.
+reads them; they imply one sector more than there are lines. Fewer than two is none.
 -}
 intermediates : Spec -> Maybe (List Float)
 intermediates spec =

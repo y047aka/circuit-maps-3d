@@ -122,7 +122,7 @@ Suzuka's course guide prints its four sectors' lengths and no line's distance, a
 | The sector map's Sector 3 (SPEED TRAP) line, laid over the survey | about 4,835 m | about 2,240 / 970 m |
 | The guide's words, "Umamusume 130R 200m手前": the main map's 200 m board before 130R | about 4,845 m | about 2,250 / 960 m |
 
-The other lines agree with both: the sector map draws its Sector 1 and Sector 2 lines within 15 m of where the printed lengths put them, and its finish line is the place the lap is timed from (`Circuit.suzuka`), so the question is the Sector 3 line alone, and moving it moves no other line.
+The sector map's other lines agree with the printed lengths (`Circuit.suzuka`), so the question is the Sector 3 line alone, and moving it moves no other line.
 The drawn line stands where the words put it, 200 m before 130R. At the printed 4,724 m it would stand some 320 m before 130R, further along the West Straight from the board than anything in the guide says. The printed lengths may have been measured along another line than the centreline, or the drawing and the words may be the ones out of date.
 To settle it from a race: on the West Straight a car covers 110 m in about 1.3 s at 300 km/h, so a series' published sector times say which line it times to. Read the S3 and S4 times of laps by one car alongside its speed trap or its telemetry, or set the share of the lap each sector takes against the shares the two lines would give. If the drawn line is the one timed to, `lines.intermediate3.metres` becomes that figure (keeping `sums` honest, as a line read off the drawing rather than summed), the drawing's reading is recorded here in place of this note, and `regenerate suzuka --write` re-lays the sectors.
 
@@ -139,9 +139,7 @@ A height there is the median of the ground returns within 1 m of the place, or 1
 
 **Sampling a circuit adds points to its drawing**: a crest or a dip on a line straight on the plan is a point the thinning keeps.
 
-**Where a lap crosses itself, the upper pass is decked.** A terrain model reads the ground under a bridge, and `despiked` fills a pit a place or two wide; where the lap passes over its own track — Suzuka's figure of eight, at 4,941 m over 2,562 m — the upper pass reads the lower one's height for some 40 m, six metres down, and the medians that would fill a narrow pit stand in it instead, pulling the level approaches down towards it.
-`Survey.bridged` finds every place the lap's line crosses itself on the plan, takes the pass that sags below the line its own heights draw 60 to 110 m either side as the upper one, and lays a straight deck over the stretch that sags, between the heights one model cell beyond it; the lower pass keeps the ground it read. At Suzuka the deck's ends stand within a metre of the bridge OpenStreetMap tags, and it stands 6.2 m over the underpass.
-Where the lap passes over something else — a road in a tunnel under it — its own line crosses nothing there, and the circuit's config names the place (`decks`): Suzuka's is where prefectural road 643 passes under the lap after the NIPPO corner, read 6 m down for some 25 m. The lap is decked there as an upper pass is, if it sags. A deck's ends are read two cells of the model beyond the sag, since a place one cell out still reads a cell half over the gap.
+**Where the lap passes over its own track or a road, it is decked**, since a terrain model reads the ground beneath, a pit too wide for `despiked`: the lap's own crossings are found on its line, and anything else it passes over is a place its config names (`decks`); how is `Survey.bridged`'s.
 
 ## The viewer
 
