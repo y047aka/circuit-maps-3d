@@ -114,6 +114,18 @@ Every figure is kept twice, as `metres` and as the map printed it, because the p
 A map's figures need not agree with one another: Lap by Pits should be the centreline less the track between Pit In and Pit Out plus the pit lane, and 2026's Fuji map misses that by 9 m and Barcelona's by 5.2 m. São Paulo's 2026 map misses it by 3 m and Spa's by 48 m, and at Spa Pit In - Pit Out (386.6 m) is all but the track between its own Pit In and Pit Out lines (386.4 m); the spec keeps what the map prints either way.
 Suzuka's course guide prints its four sectors' lengths and no line's distance, and they add up to 5,808 m against the 5,807 m it prints for the lap: its lines are the sums of the lengths before them, and its fourth sector is the 1,083 m the lap leaves, not the 1,084 m printed. It prints no pit lane figure at all, so its spec carries none.
 
+**Open: where Suzuka's Sector 3 ends.** The course guide's printed lengths and its drawing disagree on where Sector 3 ends and Sector 4 begins, by some 110 m, and the spec keeps the printed lengths until race data settles it:
+
+| Source | Sector 3 ends | S3 / S4 |
+| --- | --- | --- |
+| The printed lengths, S1 + S2 + S3 — **the spec's `intermediate3`** | 4,724 m | 2,130 / 1,083 m |
+| The sector map's Sector 3 (SPEED TRAP) line, laid over the survey | about 4,835 m | about 2,240 / 970 m |
+| The guide's words, "Umamusume 130R 200m手前": the main map's 200 m board before 130R | about 4,845 m | about 2,250 / 960 m |
+
+The other lines agree with both: the sector map draws its Sector 1 and Sector 2 lines within 15 m of where the printed lengths put them, and its finish line is the place the lap is timed from (`Circuit.suzuka`), so the question is the Sector 3 line alone, and moving it moves no other line.
+The drawn line stands where the words put it, 200 m before 130R. At the printed 4,724 m it would stand some 320 m before 130R, further along the West Straight from the board than anything in the guide says. The printed lengths may have been measured along another line than the centreline, or the drawing and the words may be the ones out of date.
+To settle it from a race: on the West Straight a car covers 110 m in about 1.3 s at 300 km/h, so a series' published sector times say which line it times to. Read the S3 and S4 times of laps by one car alongside its speed trap or its telemetry, or set the share of the lap each sector takes against the shares the two lines would give. If the drawn line is the one timed to, `lines.intermediate3.metres` becomes that figure (keeping `sums` honest, as a line read off the drawing rather than summed), the drawing's reading is recorded here in place of this note, and `regenerate suzuka --write` re-lays the sectors.
+
 ## The heights
 
 `elevation <word> --fetch` samples the places a survey walks (`Elevation.placesOf`) from the source the circuit's config names, and keeps the source's own values as `circuits/<word>/elevation.json`.

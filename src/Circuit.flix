@@ -348,7 +348,9 @@ pub mod Circuit {
     /// 14 m short of the 1,658 m and 2,594 m its printed sector lengths put them at; the
     /// place is good to some 20 m. Its Sector 3 line is drawn 111 m past the 4,724 m the
     /// printed lengths put it at, where the guide's words put it — 200 m before 130R — so
-    /// the printed lengths and the drawing disagree there, and the spec keeps the lengths.
+    /// the printed lengths and the drawing disagree there, and the spec keeps the lengths
+    /// until race data says which line is timed to (README, "Open: where Suzuka's Sector 3
+    /// ends").
     /// The guide's main map draws its Start some 180 m after this line, and its kilometre
     /// boards and elevation profile measure from a point some 300 m after it; neither is
     /// the line the sectors are timed from.
