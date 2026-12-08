@@ -1,0 +1,121 @@
+# The concept: agents survey, the fence checks, people approve
+
+This is the direction the project is moving in, and why; it is not yet built.
+`README.md` says what the project is today, and `docs/adding-a-circuit.md` the steps a circuit joins by.
+Where this and they disagree, they describe what runs, and this what is planned.
+
+## What stays
+
+The core does not move: every published byte is reproduced from inputs kept in the repository, and the fence — `survey` and `regenerate`, never with `--write` — refuses anything else.
+The repository's job stays the circuit data and nothing more.
+
+What changes is who does the work.
+Adding a circuit has been a person reading the CLI's output against a circuit map and OpenStreetMap, and most of its steps are judgements, not computation: which relation to survey, where a box ends, which member the lap is timed from, where an untagged finish line stands, where the lap is decked, how a map's figures are transcribed, which of two disagreeing sources wins.
+That work is moving to AI agents working in conversation with a person, guided by skills; the person supplies what only they can and approves what is published.
+
+## Who does what
+
+| Party | Does | Does not |
+| --- | --- | --- |
+| **The Flix CLI** | The canonical computation and the gate: the only writer of `geometry/`, and the fence that checks it | Judge: which relation, where a line stands |
+| **An agent** | Runs the CLI, explores with scripts of its own, proposes judgements and writes the inputs | Edit a published file by hand, or change a gate in the change it gates |
+| **A person** | Supplies what cannot be committed or fetched (the series' circuit maps, race data), settles disagreements between sources, approves and tags | Transcribe by hand, or iterate on a box |
+| **The viewer** | The review surface: shows a reviewer what a change moved, as a preview of a pull request | Author inputs; it is not an editing tool |
+| **The repository's data** | The inputs, the record of every judgement and the rules: the memory one agent session leaves the next | |
+
+## Principles
+
+**The CLI is the canonical implementation, not a convenience.**
+Agents write throwaway scripts readily, so a command that only saves typing is worth little.
+What a command is for is fixing a computation in one place: the sphere and the `frame` the metres are measured on (`Geodesy`), the stretch to the published lap, the despiking and decking of heights, and the hazards learnt the hard way, such as a proxy answering a timeout as 200 with an HTML page.
+A script that measures with another sphere, or on the surveyed line before it was stretched, gives plausible numbers that are wrong by metres.
+
+**Exploration can be ad hoc; evidence and gates cannot.**
+- A one-off question ("which raceway ways stand near this one?") is answered by whatever script the agent writes.
+- A number a judgement rests on must come again from a command in the repository: a script whose output decided something is promoted into the CLI or a test.
+- A script written twice for the same question is a candidate for promotion.
+- A gate is a fixed implementation that the change it judges does not edit: a check an agent writes for its own change passes by construction, as a fence that rewrites what it fences does.
+
+**Nothing an agent can edit is a wall; the defence is that every edit is seen.**
+Any language, runtime permission or hook can be changed by an agent with write access to the repository.
+The agent to plan for is not malicious but takes shortcuts: it loosens a check that fails, or grants itself a permission that was refused.
+So the aim is not to make a change impossible but to make it conspicuous and approved by someone else:
+- the authority stands outside the agent's diff: `main` is protected, its checks are required, and the fence, the tests, CI and `flake.nix` have code owners whose approval a change to them needs;
+- a change to the data and a change to the rules travel in separate pull requests, and CI fails a circuit's pull request that touches `src/Geometry.flix` or the tests;
+- the profile is checked twice, by implementations in two languages (below), so hollowing out one leaves the other;
+- the inputs and the Nix pins let anyone run the fence again elsewhere: in the end the authority is that reproducibility, not any code.
+
+**Effects say what a function may touch.**
+Flix's effects make what a function reaches visible in its signature, so a function that starts to reach the network or the published files changes a line a reviewer reads.
+
+## The plan
+
+### 1. Effects that say what the gate cannot do
+
+Today effects are coarse, `\ { IO, Https }`.
+They are to be split along what the repository means by them, as user-defined effects with handlers:
+
+| Effect | What it is |
+| --- | --- |
+| `Overpass` | Asking OpenStreetMap |
+| `ElevationSource` | Asking a height source |
+| `KeptInputs` | Reading `circuits/<word>/` |
+| `Publish` | Writing `geometry/` |
+
+With `fence` and `regenerate` entered at `\ KeptInputs` alone, the compiler holds that the fence can neither write nor fetch.
+The rule that the asking stays in the command and the reading in a module that opens nothing becomes a type rather than a convention, and tests hand fixtures in as handlers.
+
+### 2. A CLI that starts at once
+
+An agent runs a command dozens of times in a session, so a compile on every run is the cost that matters.
+The flake is to build the jar once and keep it, compiling again only when `src/` changes; the run time is measured before and after.
+
+### 3. Output an agent reads
+
+- `probe`, `survey`'s refusals and `diff` gain `--json`: way ids, lengths, roles and distances as data rather than prose.
+- The viewer's checks (`viewer/src/Circuit/Checks.elm`) are run without a browser: Elm compiles to JavaScript, so Node runs them over the published files, in CI as well. They stay a second, independent implementation of the profile beside `src/Geometry.flix`, not a copy of it.
+
+### 4. Eyes for the agent, and a fit for its reading
+
+- **Snapshots**: the viewer rendered headless with a fixed camera — the plan with every line labelled, the pit lane and the height profile — as images an agent sets beside the series' circuit map.
+- **`fit`**: a command that takes points matched between a map's drawing and the survey, solves the map's placement by least squares against the distances the map prints, and answers where the zero stands and each drawn line's residual. The "good to some 20 m" written in config comments today becomes a number, and a reading whose residuals exceed a threshold is refused.
+  The maps are not to be redistributed: the image stays with the person who supplied it, and only the matched points and the fit are kept.
+
+### 5. Inputs and judgements as data
+
+- **`circuits/<word>/config.json`**: the circuit records now authored in `src/Circuit.flix` move into data that Flix reads and refuses. Adding a circuit then touches no code, which is what lets data and rules travel in separate pull requests, and the lists that name every circuit (`TestSurvey`, `TestRegenerate`, the README's table) can be derived from the directories.
+- **`circuits/<word>/decisions.json`**: every judgement, what it rests on, its residuals and what it was checked against — the prose now in config comments and in the README. An unsettled question is kept `open` with the evidence that would settle it: Suzuka's Sector 3 is the first.
+
+### 6. Skills, hooks and review
+
+- The skills move into the repository (`.claude/skills/`), changed in the same commit as the commands they describe, and one with `docs/adding-a-circuit.md`.
+- A hook refuses an edit to `geometry/*.geojson` other than through `survey --write`.
+- An agent's change arrives as a pull request carrying the viewer's preview against `main`, `diff`'s figures and the judgements it made; the person reviews there, and the agent answers the review.
+
+## Phases
+
+| Phase | Work | Why first |
+| --- | --- | --- |
+| 1 | Measure the CLI's start; keep the built jar. Code owners and branch protection | Small, and everything after rests on it |
+| 2 | Split the effects; `Publish` apart | The fence's properties held by the compiler |
+| 3 | `--json`; the Elm checks run headless | The agent reads its evidence |
+| 4 | `config.json`, `decisions.json`; the skills in the repository | Memory across sessions; data apart from rules |
+| 5 | Snapshots and `fit` | The last step resting on a person's eye |
+
+## Decisions taken
+
+**Flix stays.**
+Its effects suit agentic work: what a function touches is in its type and inferred, without a library's ceremony.
+The cost is the JVM's compile and start, which phase 1 is to answer.
+
+The alternatives were weighed against what the repository needs, and São Paulo decided it: its heights are read from LAZ tiles, streamed over ranged HTTP, and decompressing LAZ needs an existing library (LASzip, laz-perf, laz-rs or laszip4j). The UTM projection, which `proj4j` does today, is small enough to write if it ever has to be.
+- **TypeScript with Effect** suits agents and has the libraries, but the effects are a library's, and the code it asks for is what this project avoids. Without Effect, effects are a convention held by lint. Deno's per-process permissions would have kept the fence from writing, but Deno's own development is to end in 2027.
+- **Emela** is effect-oriented and designed around agents, closest to this concept in spirit, but at 0.29 its native target has no binary file IO and no HTTP client, which São Paulo needs. Worth looking at again.
+- **Roc** could keep LAZ and HTTP in a platform host of its own, and confine the application to what that platform offers; whether the 0.1 compiler hosts such a platform was not verified.
+- **Koka** could reach LASzip and libcurl through its C interface, at the cost of writing those bindings.
+
+## Open questions
+
+- How long the CLI takes to start once the jar is kept, and whether it is enough for an agent's loop.
+- Whether Flix's user-defined effects and handlers carry the split in phase 1 without making the pipeline's code harder to read.
+- How the `fit` threshold is chosen: from the residuals of the circuits whose lines are tagged in OpenStreetMap, where the answer is known.
