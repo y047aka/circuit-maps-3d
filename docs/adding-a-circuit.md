@@ -64,6 +64,20 @@ Check a tagged line against the map's Start Line Offset: the relation's `start` 
 Where nothing tags the line, the place is read off the map's drawing laid over the survey, its drawn lines read against their printed distances; Monza's and Fuji's `timing-line-place` decisions say how, and that it is good to some 20 m.
 A place taken off OpenStreetMap or a third-party dataset checks the survey against nothing but itself — say so in its decision, `"independent_of_openstreetmap": false`.
 
+**Reading the drawing by numbers — `circuits/<word>/fit.json`.** Rather than by eye, read off the map's image, in its pixels, three or more places the ground shows too (an apex, a bridge, the end of a pit wall) with their degrees, and every line the drawing draws, by the name the spec prints its distance under (`finish` is the zero):
+
+```json
+{"drawing": "the series' 2026 circuit map",
+ "matched": [{"what": "Parabolica's apex", "x": 812, "y": 403, "lat": 45.6178, "lon": 9.2847}],
+ "lines": [{"name": "finish", "x": 700, "y": 410}, {"name": "pitIn", "x": 655, "y": 380}]}
+```
+
+```bash
+nix run .#geometry -- fit <word> [--within <m>] [--json]
+```
+
+places the drawing over the survey by least squares and answers where the zero stands against the published one, and each matched place's and line's residual; a reading missing by more than `--within` (25 m) is refused. Keep the image out of the repository — only the points are kept. Lay the survey with `timing_line` at the place the fit answers, then run `fit` again: the zero should now stand at nought. The fence re-reads a kept `fit.json` on every run and fails if it misses, or puts the zero more than 25 m from the published one. Cite it in the `timing-line-place` decision, its residuals as `residuals_m`.
+
 ## 4. Keep the evidence, lay the geometry
 
 ```bash

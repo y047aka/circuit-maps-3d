@@ -141,12 +141,15 @@ pub mod Regenerate {
     ///
     /// Before any is walked, every circuit's decisions are read (`Decisions.judged`): a
     /// figure no judgement answers for fails the run, and each question still open is
-    /// said on stderr, as the warning is — it changes no verdict.
+    /// said on stderr, as the warning is — it changes no verdict. So are the points a
+    /// circuit keeps from its map (`Fit.held`): a fit that misses, or that puts the
+    /// zero away from the published one, fails the run.
     def asking(asked: Request): Outcome \ { Store.Reading, Store.Keeping, Store.Publishing, OpenStreetMap, Console } =
         let heard = forM(
             unlisted <- warnUnlisted();
-            open     <- asked#circuits |> Result.traverse(circuit -> Decisions.judged(circuit) |> Result.map(Decisions.openLines(circuit#word)))
-        ) yield unlisted ::: List.flatten(open);
+            open     <- asked#circuits |> Result.traverse(circuit -> Decisions.judged(circuit) |> Result.map(Decisions.openLines(circuit#word)));
+            fits     <- asked#circuits |> Result.traverse(Fit.held)
+        ) yield unlisted ::: List.flatten(open) ::: List.filterMap(identity, fits);
         match heard {
             case Err(problem) => Outcome.Failed(problem)
             case Ok(lines) =>

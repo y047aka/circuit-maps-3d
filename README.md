@@ -22,6 +22,7 @@ Each circuit's inputs — the spec the geometry was laid from, and the evidence 
 | `geometry/<word>.geojson` | **The output.** The published geometry, what a consumer loads; written by `--write`. |
 | `circuits/<word>/` | **The inputs.** Everything the survey reads for one circuit: |
 | `circuits/<word>/config.json` | its grounding in OpenStreetMap — the relation or box, the timing line's place, the height source — figures only; a directory holding one is a circuit; |
+| `circuits/<word>/fit.json` | where it keeps them, the points read off the map's drawing — places matched to the ground and the drawn lines, in the image's pixels; never the image; |
 | `circuits/<word>/decisions.json` | the judgements those figures rest on, what each was checked against and how near, and the questions still open; |
 | `circuits/<word>/spec.json` | the circuit's spec — lap length, timing lines, sectors, corners — read by hand off the series' circuit map; the survey stretches the lap to them; |
 | `circuits/<word>/overpass.json` | the Overpass answer the geometry was written from, kept by `--fetch`; |
@@ -71,6 +72,7 @@ All commands run through the Nix flake, from anywhere in the checkout; paths res
 | `nix run .#geometry -- regenerate [<word> ...] [--write \| --freeze]` | The property fence over every kept answer |
 | `nix run .#geometry -- diff <a.geojson> <b.geojson> [--every <m>] [--svg <out.svg>] [--json]` | Two geometries laid against each other in metres |
 | `nix run .#geometry -- elevation <word> [--fetch]` | Sample the surveyed places' heights from the circuit's source |
+| `nix run .#geometry -- fit <word> [--points <fit.json>] [--within <m>] [--json]` | Lay the map's drawing over the survey by least squares from points read off it, and answer where the zero stands and each line's residual |
 | `nix run .#geometry -- probe <lat>,<lon> [--radius <km>] [--json]` | Ask OpenStreetMap what relations stand at a place, before a circuit has a config |
 | `nix run .#test` | `flix test` — readings off fixtures, no network, no files written — then `test/check-sources.mjs` |
 | `nix run .#fence` | `survey` over every kept answer, then `regenerate`; what CI runs |
@@ -94,7 +96,7 @@ What the pipeline writes is a published file, not a build artifact: it is commit
 A consumer's tests cannot hold a survey: the pipeline stretches whatever degrees it gets to the published lap length, so a point moved 20 m passes every test laid on the drawing.
 `nix run .#geometry -- survey <word>` holds it instead, re-running the pipeline over the kept Overpass answer and failing unless it reproduces the published bytes exactly; `regenerate` does the same over every circuit, comparing every fenced property exactly and exempting `surveyed_at` alone.
 CI runs both for every circuit and never passes `--write`: a fence that rewrites what it fences passes by construction.
-`regenerate` reads every circuit's `decisions.json` before it walks them (`Decisions.judged`): a decisions file that does not read, or a config figure no decision is about, fails the run, and each question still open is said on stderr with what would settle it.
+`regenerate` reads every circuit's `decisions.json` before it walks them (`Decisions.judged`): a decisions file that does not read, or a config figure no decision is about, fails the run, and each question still open is said on stderr with what would settle it. A circuit that keeps a `fit.json` has it fitted again (`Fit.held`): a fit missing by more than 25 m, or putting the zero more than 25 m from the published one, fails the run.
 
 The fence's property list is the writer's own (`Geometry.Write.claims`) less that one exemption; `TestRegenerate` holds both directions — every claim the writer lays is fenced or exempt, and every fenced name is a claim the writer lays.
 

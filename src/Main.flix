@@ -3,6 +3,7 @@
 //     nix run .#geometry -- survey    <circuit> [--answer <overpass.json>] [--fetch] [--write] [--json]
 //     nix run .#geometry -- diff      <a.geojson> <b.geojson> [--every <m>] [--svg <out.svg>] [--json]
 //     nix run .#geometry -- elevation <circuit> [--fetch]
+//     nix run .#geometry -- fit       <circuit> [--points <fit.json>] [--within <m>] [--json]
 //     nix run .#geometry -- regenerate [<circuit> ...] [--write | --freeze]
 //     nix run .#geometry -- probe     <lat>,<lon> [...] [--radius <km>] [--json]
 //
@@ -13,6 +14,7 @@
 //
 //     diff        Store.Reading, Store.Drawing
 //     elevation   Store.Reading, Store.Keeping, Elevation.Heights
+//     fit         Store.Reading
 //     probe       Overpass.OpenStreetMap
 //     regenerate  Store.Reading, Store.Keeping, Store.Publishing, Overpass.OpenStreetMap
 //     survey      Store.Reading, Store.Keeping, Store.Publishing, Overpass.OpenStreetMap
@@ -36,6 +38,8 @@ def main(): Unit \ { Env, IO, Clock, Exit, Console } =
             Exit.exit(handled(() -> Diff.exitCode(rest)))
         case "elevation" :: rest =>
             Exit.exit(handled(() -> Elevation.exitCode(rest)))
+        case "fit" :: rest =>
+            Exit.exit(handled(() -> Fit.exitCode(rest)))
         case "probe" :: rest =>
             Exit.exit(handled(() -> Probe.exitCode(rest)))
         case "regenerate" :: rest =>
@@ -65,4 +69,4 @@ def handled(word: Unit -> Int32 \ ef): Int32 \ (ef - Store.Reading - Store.Keepi
 
 /// Each command's own usage: the flake app a reader types, beside the arguments it takes.
 def usage(): String =
-    Diff.usage() + "\n${Elevation.usage()}" + "\n${Probe.usage()}" + "\n${Regenerate.usage()}" + "\n${Survey.usage()}"
+    Diff.usage() + "\n${Elevation.usage()}" + "\n${Fit.usage()}" + "\n${Probe.usage()}" + "\n${Regenerate.usage()}" + "\n${Survey.usage()}"

@@ -469,6 +469,14 @@ pub mod Circuit {
     pub def configOfWord(word: String): String =
         "${inputDir()}/${word}/${configName()}"
 
+    /// The points read off a circuit's map, beside its config (`Fit`).
+    pub def fitOfWord(word: String): String =
+        "${inputDir()}/${word}/${fitName()}"
+
+    /// The name the points read off a circuit's map are kept under.
+    pub def fitName(): String =
+        "fit.json"
+
     /// A circuit's judgements, beside its config.
     pub def decisionsOfWord(word: String): String =
         "${inputDir()}/${word}/${decisionsName()}"
@@ -499,7 +507,7 @@ pub mod Circuit {
     /// name spelled a second time somewhere is a directory it stops calling out, and a
     /// fence that stays green.
     pub def keptNames(): List[String] =
-        configName() :: decisionsName() :: specName() :: keptAnswerName() :: keptElevationName() :: Nil
+        configName() :: decisionsName() :: fitName() :: specName() :: keptAnswerName() :: keptElevationName() :: Nil
 
     /// A path's last part: the name a file is known by where a directory has been
     /// listed rather than a path authored. Everything above the name is dropped rather

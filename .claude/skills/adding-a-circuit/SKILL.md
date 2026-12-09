@@ -17,8 +17,9 @@ A circuit's change is **data**: `circuits/<word>/` and `geometry/<word>.geojson`
 4. **Config** — `circuits/<word>/config.json`: figures only, copied in shape from a circuit grounded the same way (`cota` for a relation with a tagged finish, `monza` for one without, `fuji` for a box). `Circuit.configOf` refuses a key it does not know.
 5. **Decisions** — `circuits/<word>/decisions.json`: one decision for each of `box`, `pit`, `bypassed`, `decks`, `timing_line`, and `timed_from` beside a relation, that the config holds; the fence refuses a figure no decision is about. Say what each `rests_on`, what it was `checked_against`, the `residuals_m` and `good_to_m`, and whether the check is `independent_of_openstreetmap`. What is not settled stays `"open"` with `would_settle_it`; never settle a question by guessing.
 6. **Evidence** — `nix run .#geometry -- survey <word> --fetch --json`. A refusal names its `kind` and the ways by id: read them and adjust the config (a box loosely authored is narrowed by its refusals). Then `elevation <word> --fetch` where the config names a source, then `survey <word> --write`.
-7. **The README's table** — the one list naming every circuit by hand.
-8. **Verify** — follow the `checking-a-change` skill.
+7. **The finish line's place, where nothing tags it** — author `timing_line` first by eye, lay the survey, then read points off the map image the person supplied into `circuits/<word>/fit.json` (matched places with their degrees, drawn lines by spec name, all in the image's pixels) and run `nix run .#geometry -- fit <word> --json`. Move `timing_line` to the `zero`'s `lat`/`lon`, `survey <word> --write` again, and fit again until the zero stands near nought; its residuals go in the `timing-line-place` decision. Never commit the image.
+8. **The README's table** — the one list naming every circuit by hand.
+9. **Verify** — follow the `checking-a-change` skill.
 
 ## A newer map
 

@@ -106,7 +106,7 @@ The check that a pull request does not carry data and rules together is the `apa
 ### 4. Eyes for the agent, and a fit for its reading
 
 - **Snapshots**: the viewer rendered headless with a fixed camera — the plan with every line labelled, the pit lane and the height profile — as images an agent sets beside the series' circuit map.
-- **`fit`**: a command that takes points matched between a map's drawing and the survey, solves the map's placement by least squares against the distances the map prints, and answers where the zero stands and each drawn line's residual. The "good to some 20 m" written in config comments today becomes a number, and a reading whose residuals exceed a threshold is refused.
+- **`fit`** — **done**: a command that takes points matched between a map's drawing and the survey (`circuits/<word>/fit.json`), solves the map's placement by least squares — a similarity, from places the drawing and the ground both show — and the zero by least squares against the distances the map prints, and answers where the zero stands and each drawn line's residual. The "good to some 20 m" the decisions carry becomes a number, a reading missing by more than `--within` is refused, and the fence fits a kept `fit.json` again on every run. No circuit keeps one yet: the maps' images are not in this repository, so the points are read when a person supplies the map.
   The maps are not to be redistributed: the image stays with the person who supplied it, and only the matched points and the fit are kept.
 
 ### 5. Inputs and judgements as data
