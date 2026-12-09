@@ -214,7 +214,7 @@ pub mod Regenerate {
 
     /// One circuit's answer, as the walk leaves it, each one printed where it was
     /// found and none of them enough on its own for the exit code.
-    enum Verdict with Eq {
+    pub enum Verdict with Eq {
         /// The kept geometry is what the kept answer draws.
         case Reproduced
         /// It is not: the verdict the fence is run in order to be able to say.

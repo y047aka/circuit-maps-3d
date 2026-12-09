@@ -283,4 +283,42 @@ pub mod TestRegenerate {
             case Err(problem) => String.contains({substr = phrase}, "${problem}")
             case Ok(_)        => false
         }
+
+    // ------------------------------------------- the fence's question, over a disk
+
+    /// The fence's question for the square, over a disk of fixtures: the verdict, what
+    /// it said, and what it wrote.
+    def fencedOver(files: Map[String, String]): (Result[String, Regenerate.Verdict], List[String], List[String]) =
+        let ((verdict, said), disk) = Fixture.onDisk(files, () -> Fixture.heard(() -> Regenerate.reproduced(TestSurvey.filedSquare())));
+        (verdict, said, disk#wrote)
+
+    @Test
+    def testTheFenceReproducesWhatWriteLaid(): Unit \ Assert =
+        let (verdict, said, wrote) = fencedOver(TestSurvey.squarePublished());
+        Assert.assertTrue(verdict == Ok(Regenerate.Verdict.Reproduced));
+        Assert.assertEq(expected = "turned: reproduces the kept geometry, every fenced property exactly" :: Nil, said);
+        Assert.assertEq(expected = Nil, wrote)
+
+    /// A fenced property that moved is named, and the verdict is drift; the run writes
+    /// nothing.
+    @Test
+    def testTheFenceNamesAPropertyThatMoved(): Unit \ Assert =
+        let moved = Map.adjust(String.replace({src = "\"clockwise\""}, {dst = "\"counter_clockwise\""}), "geometry/turned.geojson", TestSurvey.squarePublished());
+        let (verdict, said, wrote) = fencedOver(moved);
+        Assert.assertTrue(verdict == Ok(Regenerate.Verdict.Drifted));
+        Assert.assertTrue(List.exists(String.contains({substr = "direction"}), said));
+        Assert.assertEq(expected = Nil, wrote)
+
+    @Test
+    def testACircuitWithNoKeptAnswerIsUnsurveyedNotFailed(): Unit \ Assert =
+        let (verdict, _, wrote) = fencedOver(Map.empty());
+        Assert.assertTrue(verdict == Ok(Regenerate.Verdict.Unsurveyed));
+        Assert.assertEq(expected = Nil, wrote)
+
+    @Test
+    def testAKeptAnswerWithNothingPublishedFails(): Unit \ Assert =
+        let (verdict, _, wrote) = fencedOver(TestSurvey.squareKept());
+        Assert.assertTrue(Result.isErr(verdict));
+        Assert.assertEq(expected = Nil, wrote)
+
 }

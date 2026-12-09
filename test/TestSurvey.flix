@@ -13,6 +13,7 @@
 pub mod TestSurvey {
 
     use Circuit.Circuit
+    use Cli.Args.Outcome
     use Geodesy.Place
     use Geodesy.Point
 
@@ -256,7 +257,7 @@ pub mod TestSurvey {
         }
 
     /// The answer of the square circuit, as the relation named.
-    def square(id: Int32): String =
+    pub def square(id: Int32): String =
         answer(relation(id, members()) :: List.append(places(), List.append(lapWays(), pitWays())))
 
     /// An answer read, chained and written: the bytes the file would carry, or the sentence
@@ -657,7 +658,7 @@ pub mod TestSurvey {
     }
 
     /// The line the square authors: on the first stretch, within the map's crosshair.
-    def boxLine(): {place = Place, within = Option[Float64]} =
+    pub def boxLine(): {place = Place, within = Option[Float64]} =
         {place = {lat = 30.0, lon = -97.596}, within = Some(25.0)}
 
     /// A given config over a given answer: the file it writes, or the sentence it refuses.
@@ -749,7 +750,7 @@ pub mod TestSurvey {
 
     /// The square's relation, configured to name no role: the line stands where the box's
     /// does, four tenths along the one-way first stretch, and no member is tagged there.
-    def turnedRelationCircuit(
+    pub def turnedRelationCircuit(
         bypassed: Option[List[Int64]],
         timingLine: Option[{place = Place, within = Option[Float64]}]
     ): Circuit = {
@@ -871,4 +872,111 @@ pub mod TestSurvey {
             case Err(one) => String.contains({substr = problem}, "${one}")
             case Ok(_)    => false
         }
+
+    // ------------------------------------------------------- the word, over a disk
+
+    /// The square as a circuit of its own: the relation turned at the authored line, its
+    /// geometry filed where a published one stands.
+    pub def filedSquare(): Circuit = {
+        relation = Some(7i64),
+        box = None,
+        pit = None,
+        bypassed = None,
+        decks = None,
+        word = "turned",
+        timedFrom = "",
+        timingLine = Some(boxLine()),
+        elevation = None,
+        file = "geometry/turned.geojson",
+        survey = "A square"
+    }
+
+    /// The square's spec: its lap, and no intermediate lines.
+    pub def squareSpec(): String =
+        "{\"season\": 2026, \"lengths\": {\"centerline\": {\"metres\": 4150}}}"
+
+    /// The square's inputs, kept where its directory keeps them, and nothing published.
+    pub def squareKept(): Map[String, String] =
+        Fixture.files(
+            (Circuit.specOf(filedSquare()), squareSpec())
+                :: (Circuit.keptAnswer(filedSquare()), square(7))
+                :: Nil
+        )
+
+    /// A run of the survey word over the square: from its kept answer, `--write` or not.
+    def asked(write: Bool): Survey.Request =
+        {circuit = filedSquare(), answer = Circuit.keptAnswer(filedSquare()), named = false, fetch = false, write = write}
+
+    /// The word run as `Main` runs it, over a disk of fixtures, with a console that keeps
+    /// what it says and an OpenStreetMap that answers nothing.
+    def surveyedOver(files: Map[String, String], request: Survey.Request): (Outcome, Fixture.Disk, List[String]) =
+        let ((outcome, disk), said) = Fixture.heard(() -> Fixture.unasked(() -> Fixture.onDisk(files, () -> Survey.asking(request))));
+        (outcome, disk, said)
+
+    /// The square laid down by `--write`, as its disk stands after.
+    pub def squarePublished(): Map[String, String] =
+        let (_, disk, _) = surveyedOver(squareKept(), asked(true));
+        disk#files
+
+    @Test
+    def testWritePublishesTheGeometryAndWritesNothingElse(): Unit \ Assert =
+        let (outcome, disk, _) = surveyedOver(squareKept(), asked(true));
+        Assert.assertEq(expected = "published geometry/turned.geojson" :: Nil, disk#wrote);
+        match outcome {
+            case Outcome.Done(lines) => Assert.assertEq(expected = "turned: geometry written from circuits/turned/overpass.json" :: Nil, lines)
+            case _ => Assert.assertTrueWithMsg(false, "--write did not lay the square down")
+        }
+
+    /// The fence's question over what `--write` laid: the kept answer still draws those
+    /// bytes, and the run writes nothing.
+    @Test
+    def testTheFenceReproducesWhatWriteLaid(): Unit \ Assert =
+        let (outcome, disk) = Fixture.onDisk(squarePublished(), () -> Survey.reproduces(asked(false)));
+        Assert.assertEq(expected = Nil, disk#wrote);
+        match outcome {
+            case Outcome.Done(lines) => Assert.assertEq(expected = "turned: reproduces the kept geometry, every point and metre of it" :: Nil, lines)
+            case _ => Assert.assertTrueWithMsg(false, "the fence did not reproduce what --write laid")
+        }
+
+    /// A published geometry that no longer is what its kept answer draws is the verdict
+    /// the fence exists to say, and saying it writes nothing.
+    @Test
+    def testTheFenceSaysWhenThePublishedBytesMoved(): Unit \ Assert =
+        let moved = Map.adjust(text -> String.replace({src = "\"clockwise\""}, {dst = "\"counter_clockwise\""}, text), "geometry/turned.geojson", squarePublished());
+        let (outcome, disk) = Fixture.onDisk(moved, () -> Survey.reproduces(asked(false)));
+        Assert.assertEq(expected = Nil, disk#wrote);
+        match outcome {
+            case Outcome.Verdict(lines) => Assert.assertTrue(List.exists(String.contains({substr = "is not what the kept answer draws"}), lines))
+            case _ => Assert.assertTrueWithMsg(false, "the fence passed a geometry that moved")
+        }
+
+    @Test
+    def testACircuitNeverSurveyedIsNoFailure(): Unit \ Assert =
+        let (outcome, disk) = Fixture.onDisk(Map.empty(), () -> Survey.reproduces(asked(false)));
+        Assert.assertEq(expected = Nil, disk#wrote);
+        match outcome {
+            case Outcome.Done(lines) => Assert.assertTrue(List.exists(String.contains({substr = "no kept answer yet"}), lines))
+            case _ => Assert.assertTrueWithMsg(false, "a circuit never surveyed was a failure")
+        }
+
+    @Test
+    def testPublishedBytesWithNoAnswerLeftFail(): Unit \ Assert =
+        let served = Map.filterWithKey((path, _) -> path == "geometry/turned.geojson", squarePublished());
+        let (outcome, _) = Fixture.onDisk(served, () -> Survey.reproduces(asked(false)));
+        match outcome {
+            case Outcome.Failed(problem) => Assert.assertTrue(String.contains({substr = "no answer left to re-survey them from"}, problem))
+            case _ => Assert.assertTrueWithMsg(false, "bytes with no answer behind them passed")
+        }
+
+    /// An answer that surveys nothing lays nothing down.
+    @Test
+    def testAnAnswerThatSurveysNothingWritesNothing(): Unit \ Assert =
+        let broken = Map.insert(Circuit.keptAnswer(filedSquare()), "{\"elements\": []}", squareKept());
+        let (outcome, disk, _) = surveyedOver(broken, asked(true));
+        Assert.assertEq(expected = Nil, disk#wrote);
+        match outcome {
+            case Outcome.Failed(_) => ()
+            case _ => Assert.assertTrueWithMsg(false, "an answer of nothing was laid down")
+        }
+
 }
