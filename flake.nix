@@ -113,6 +113,17 @@
             ${script}
           '';
 
+        # The viewer's checks with no browser: `Circuit.Checks`, the Elm the page runs,
+        # compiled into a worker (`viewer/src/Headless.elm`) and run by Node over every
+        # published geometry, or the words named. Fails on a `fail` only; `--json` for
+        # an agent. A second reading beside the pipeline's, in another language.
+        checkApp = mkGeometryApp "check" [ pkgs.nodejs_26 pkgs.elmPackages.elm pkgs.coreutils ] ''
+          built=$(mktemp -d)
+          trap 'rm -rf "$built"' EXIT
+          (cd viewer && elm make src/Headless.elm --optimize --output "$built/headless.js" >&2)
+          HEADLESS_ELM="$built/headless.js" node viewer/checks.mjs "$@"
+        '';
+
         viewerApp = mkViewerApp "viewer" ''pnpm start "''${rest[@]}"'';
         viewerBuildApp = mkViewerApp "viewer-build" ''pnpm run typecheck && pnpm run build "''${rest[@]}"'';
 
@@ -138,6 +149,7 @@
           geometry = { type = "app"; program = "${geometryApp}/bin/geometry"; meta.description = "The geometry pipeline, one word at a time: survey | diff | regenerate | elevation | probe (paths resolve from where the command is run)"; };
           test     = { type = "app"; program = "${testApp}/bin/test";         meta.description = "flix test, then test/check-sources.mjs: no network, no files written"; };
           fence    = { type = "app"; program = "${fenceApp}/bin/fence";       meta.description = "Re-survey every kept Overpass answer and fail unless it reproduces the published geometry"; };
+          check    = { type = "app"; program = "${checkApp}/bin/check";       meta.description = "The viewer's checks (Circuit.Checks) over every published geometry, no browser; fails on a fail only ([--json] [word...])"; };
           viewer   = { type = "app"; program = "${viewerApp}/bin/viewer";     meta.description = "Vite dev server for the viewer: the working tree's circuits in 3D on 127.0.0.1:8000 ([--base <ref>] [Vite's flags])"; };
           viewer-build = { type = "app"; program = "${viewerBuildApp}/bin/viewer-build"; meta.description = "Type-check and build the viewer into viewer/dist, the circuits included ([--base <ref>])"; };
         };
