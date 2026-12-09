@@ -40,7 +40,8 @@ pub mod Diff {
         a     = String,
         b     = String,
         every = Float64,
-        svg   = Option[String]
+        svg   = Option[String],
+        json  = Bool
     }
 
     /// What the command asks for: two files, a spacing over nought metres, and an
@@ -55,11 +56,13 @@ pub mod Diff {
         complete(
             scanned#words,
             Cli.Args.lastNamed(everyNamed, scanned#options),
-            Cli.Args.lastNamed(svgNamed, scanned#options)
+            Cli.Args.lastNamed(svgNamed, scanned#options),
+            List.memberOf(Setting.Json, scanned#options)
         )
 
     enum Setting with Eq {
         case Help
+        case Json
         case Every(String)
         case Svg(String)
     }
@@ -77,18 +80,19 @@ pub mod Diff {
             optionNames   = "svg" :: Nil,
             argDescriptor = ArgDescr.ReqArg(path -> Some(Setting.Svg(path)), "OUT.SVG"),
             explanation   = "draw the two lines over each other into this file"
-        } :: Nil
+        } ::
+        Cli.Args.jsonDescr(Setting.Json) :: Nil
 
     def isHelp(setting: Setting): Bool =
         setting == Setting.Help
 
     /// The word the reader typed is the word quoted back.
-    def complete(paths: List[String], every: Option[String], svg: Option[String]): Result[ArgsError, Request] =
+    def complete(paths: List[String], every: Option[String], svg: Option[String], json: Bool): Result[ArgsError, Request] =
         match paths {
             case one :: two :: Nil =>
                 match spacing(every) {
                     case Err(problem) => Err(ArgsError.ParseErrors(problem :: Nil))
-                    case Ok(metres)   => Ok({a = one, b = two, every = metres, svg = svg})
+                    case Ok(metres)   => Ok({a = one, b = two, every = metres, svg = svg, json = json})
                 }
             case _ => Err(ArgsError.ParseErrors("diff lays two files, and no more: ${List.length(paths)} named." :: Nil))
         }
@@ -119,7 +123,7 @@ pub mod Diff {
     /// The sentence for anything the walk could not use; two files are wanted, and no more.
     pub def usage(): String =
         Util.GetOpt.usageInfo(
-            "usage: nix run .#geometry -- diff <a.geojson> <b.geojson> [--every <m>] [--svg <out.svg>]",
+            "usage: nix run .#geometry -- diff <a.geojson> <b.geojson> [--every <m>] [--svg <out.svg>] [--json]",
             optionDescrs()
         )
 
@@ -136,16 +140,21 @@ pub mod Diff {
     pub def arguments(args: List[String]): Cli.Args.Parsed[Request] =
         Cli.Args.prepare(optionDescrs(), usage(), isHelp, completed, args)
 
-    /// Both files read as the lines they claim to be, and reported. The reading that
-    /// failed is the run that never got to a verdict; the diff itself only ever says
-    /// metres, leaving whether they are far to the reader.
+    /// Both files read as the lines they claim to be, compared, and said: as sentences,
+    /// or with `--json` as one document. The reading that failed is the run that never
+    /// got to a verdict; the diff itself only ever says metres, leaving whether they are
+    /// far to the reader.
     def asking(asked: Request): Outcome \ { Store.Reading, Store.Drawing, Console } =
         match forM(
-            one <- read(asked#a);
-            two <- read(asked#b)
-        ) yield (one, two) {
-            case Err(problem) => Outcome.Failed(problem)
-            case Ok(lines)    => reported(lines, asked) |> Cli.Args.outcomeOf
+            one      <- read(asked#a);
+            two      <- read(asked#b);
+            compared <- comparedOf((one, two), asked#every)
+        ) yield compared {
+            case Err(problem) =>
+                if (asked#json) Cli.Json.failed(problem, Nil) else Outcome.Failed(problem)
+            case Ok(compared) =>
+                let drawn = overlaid(compared, asked#svg);
+                if (asked#json) inJson(compared, drawn, asked) else spoken(compared, drawn, asked)
         }
 
     /// A file read as the line it claims to be, under the name the file is known by —
@@ -167,36 +176,86 @@ pub mod Diff {
         else
             name
 
-    /// The report: what each file says it is, then each line sampled against the other,
-    /// then the overlay if one was asked for.
-    def reported(lines: (Line, Line), asked: Request): Result[String, Outcome] \ { Store.Drawing, Console } = {
+    /// Two lines laid against each other: each sampled along itself against the other,
+    /// on the plane both are projected onto.
+    pub type alias Compared = {
+        first     = Line,
+        second    = Line,
+        projected = (List[Apart.Metred], List[Apart.Metred]),
+        one       = Apartness,
+        two       = Apartness
+    }
+
+    def comparedOf(lines: (Line, Line), every: Float64): Result[String, Compared] = {
         let (first, second) = lines;
-        match projectedOf(lines) {
-            case Err(problem) => Err(problem)
-            case Ok(projected) =>
-                let (downFirst, downSecond) = projected;
-                Console.println(quoted(first));
-                Console.println(quoted(second));
-                forM(
-                    one <- Apart.apartness(downFirst, downSecond, asked#every);
-                    two <- Apart.apartness(downSecond, downFirst, asked#every)
-                ) yield spoken(lines, projected, one, two, asked)
+        forM(
+            projected <- projectedOf(lines);
+            one       <- Apart.apartness(fst(projected), snd(projected), every);
+            two       <- Apart.apartness(snd(projected), fst(projected), every)
+        ) yield {first = first, second = second, projected = projected, one = one, two = two}
+    }
+
+    /// The report as sentences: what each file says it is, then each line sampled
+    /// against the other, each as far round the lap as the other, then the overlay if
+    /// one was asked for.
+    def spoken(compared: Compared, drawn: Result[String, Option[String]], asked: Request): Outcome \ Console = {
+        Console.println(quoted(compared#first));
+        Console.println(quoted(compared#second));
+        Console.println(said(compared#first, compared#one, asked#every));
+        Console.println(said(compared#second, compared#two, asked#every));
+        match drawn {
+            case Err(problem)    => Outcome.Failed(problem)
+            case Ok(None)        => Outcome.Done(Nil)
+            case Ok(Some(path))  => Outcome.Done(overlayLine(path) :: Nil)
         }
     }
 
-    /// Both directions said, each as far round the lap as the other, and the overlay
-    /// laid over them where the run asked for one.
-    def spoken(
-        lines: (Line, Line),
-        projected: (List[Apart.Metred], List[Apart.Metred]),
-        one: Apartness,
-        two: Apartness,
-        asked: Request
-    ): Outcome \ { Store.Drawing, Console } = {
-        let (first, second) = lines;
-        Console.println(said(first, one, asked#every));
-        Console.println(said(second, two, asked#every));
-        overlaid(lines, projected, asked#svg)
+    def overlayLine(path: String): String = "overlay: ${path}"
+
+    /// The report as one document: each file as it says it is, each direction's
+    /// sampling in the metres its sentence prints, and the overlay written. An overlay
+    /// that would not write is a run that never got to an answer, the comparison
+    /// carried beside the reason.
+    def inJson(compared: Compared, drawn: Result[String, Option[String]], asked: Request): Outcome = {
+        let sentences = quoted(compared#first) :: quoted(compared#second)
+            :: said(compared#first, compared#one, asked#every) :: said(compared#second, compared#two, asked#every) :: Nil;
+        let fields =
+            ("lines", Cli.Json.list(lineJson, compared#first :: compared#second :: Nil))
+            :: ("every_m", Cli.Json.spelled(asked#every))
+            :: ("sampled", Cli.Json.list(sampledJson, (compared#first, compared#second, compared#one) :: (compared#second, compared#first, compared#two) :: Nil))
+            :: Nil;
+        match drawn {
+            case Err(problem) => Cli.Json.failed(problem, ("said", Cli.Json.texts(sentences)) :: fields)
+            case Ok(path) =>
+                let saidAll = List.append(sentences, path |> Option.map(overlayLine) |> Option.toList);
+                Cli.Json.answered(false, Cli.Json.object(("said", Cli.Json.texts(saidAll)) :: ("overlay", Cli.Json.maybe(Cli.Json.text, path)) :: fields))
+        }
+    }
+
+    def lineJson(line: Line): Util.Json.Json =
+        Cli.Json.object(
+            ("name", Cli.Json.text(line#name))
+            :: ("basis", Cli.Json.text(line#props#basis))
+            :: ("source", Cli.Json.maybe(Cli.Json.text, line#props#source))
+            :: ("license", Cli.Json.maybe(Cli.Json.text, line#props#license))
+            :: ("ends_at_m", Cli.Json.metres(1, endsAt(line)))
+            :: Nil
+        )
+
+    /// One direction: the line walked, the line it was laid against, and what the walk
+    /// found — the worst sample at its metre on each line's own measure.
+    def sampledJson(direction: (Line, Line, Apartness)): Util.Json.Json = {
+        let (along, against, apart) = direction;
+        Cli.Json.object(
+            ("along", Cli.Json.text(along#name))
+            :: ("against", Cli.Json.text(against#name))
+            :: ("samples", Cli.Json.count(apart#count))
+            :: ("mean_apart_m", Cli.Json.metres(1, apart#mean))
+            :: ("max_apart_m", Cli.Json.metres(1, apart#worst#distance))
+            :: ("max_at_m", Cli.Json.metres(0, apart#worst#aMetres))
+            :: ("max_against_at_m", Cli.Json.metres(1, apart#worst#bMetres))
+            :: Nil
+        )
     }
 
     /// Both lines on one plane, projected about `Geodesy.parallelOf` — the mean
@@ -220,20 +279,15 @@ pub mod Diff {
         }
     }
 
-    /// The overlay, written where it was asked for. A run that asked for none has
-    /// already said everything it came to say.
-    def overlaid(
-        lines: (Line, Line),
-        projected: (List[Apart.Metred], List[Apart.Metred]),
-        svg: Option[String]
-    ): Outcome \ Store.Drawing =
+    /// The overlay, written where it was asked for: the path it was written at, or
+    /// nothing where none was asked for.
+    def overlaid(compared: Compared, svg: Option[String]): Result[String, Option[String]] \ Store.Drawing =
         match svg {
-            case None => Outcome.Done(Nil)
+            case None => Ok(None)
             case Some(path) =>
-                match Cli.Errors.drawFile(path, overlay(lines, projected)) {
-                    case Err(problem) => Outcome.Failed("${problem}")
-                    case Ok(_)        => Outcome.Done("overlay: ${path}" :: Nil)
-                }
+                Cli.Errors.drawFile(path, overlay((compared#first, compared#second), compared#projected))
+                    |> Result.mapErr(problem -> "${problem}")
+                    |> Result.map(_ -> Some(path))
         }
 
     /// What a line is, as its own file says: which kind of line, how far its own measure

@@ -104,10 +104,15 @@ pub mod Cli.Args {
     ///
     /// Each case holds the lines left to print, in order; a run that printed its
     /// report while it walked it leaves the list empty.
+    ///
+    /// `Unanswered` is `Failed` already spelled: the lines go to stderr as they stand,
+    /// with no `Error: ` before them, which is how `--json` says why a run never got to
+    /// an answer (`Cli.Json.failed`).
     pub enum Outcome {
         case Done(List[String])
         case Verdict(List[String])
         case Failed(String)
+        case Unanswered(List[String])
     }
 
     /// The exit code a word comes to: the usage for `--help`, the sentence and the
@@ -130,6 +135,10 @@ pub mod Cli.Args {
         case Outcome.Failed(why)   =>
             Console.eprintln("Error: ${why}");
             1
+        case Outcome.Unanswered(said) =>
+            foreach (line <- said)
+                Console.eprintln(line);
+            1
     }
 
     def say(said: List[String]): Unit \ Console =
@@ -145,6 +154,16 @@ pub mod Cli.Args {
         match ran {
             case Err(problem) => Outcome.Failed("${problem}")
             case Ok(verdict)  => verdict
+        }
+
+    /// The flag every word that can answer a program takes, declared once beside
+    /// `--help` and named by the word's own `Json` case.
+    pub def jsonDescr(json: s): OptionDescr[s] =
+        {
+            optionIds     = Nil,
+            optionNames   = "json" :: Nil,
+            argDescriptor = ArgDescr.NoArg(json),
+            explanation   = "answer in one JSON document instead of sentences"
         }
 
     /// The answer a wrong argument comes to: the

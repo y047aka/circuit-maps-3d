@@ -135,4 +135,48 @@ pub mod Fixture {
     pub def files(pairs: List[(String, String)]): Map[String, String] =
         List.toMap(pairs)
 
+
+    // ---------------------------------------------------------------- what --json said
+
+    /// The document a run printed under `--json`, read back, with the stream it went to:
+    /// `true` for stdout. Each answer is one printed document, so a run that said more
+    /// or less than one has none.
+    pub def document(outcome: Cli.Args.Outcome): Option[(Bool, Util.Json.Json)] =
+        let read = (onOut, lines) -> match lines {
+            case one :: Nil => Util.Json.parse(one) |> Result.toOption |> Option.map(json -> (onOut, json))
+            case _          => None
+        };
+        match outcome {
+            case Cli.Args.Outcome.Done(lines)       => read(true, lines)
+            case Cli.Args.Outcome.Verdict(lines)    => read(true, lines)
+            case Cli.Args.Outcome.Unanswered(lines) => read(false, lines)
+            case Cli.Args.Outcome.Failed(_)         => None
+        }
+
+    /// A value down a document: each step a field's name, or an index into an array.
+    pub def at(path: List[String], json: Util.Json.Json): Option[Util.Json.Json] =
+        match path {
+            case Nil => Some(json)
+            case step :: rest =>
+                let next = match json {
+                    case Util.Json.Json.JObject(fields) => Map.get(step, fields)
+                    case Util.Json.Json.JArray(items)   => Int32.fromString(step) |> Option.flatMap(i -> Vector.nth(i, items))
+                    case _                              => None
+                };
+                Option.flatMap(at(rest), next)
+        }
+
+    /// The text down a document, where there is text there.
+    pub def textAt(path: List[String], json: Util.Json.Json): Option[String] =
+        match at(path, json) {
+            case Some(Util.Json.Json.JString(said)) => Some(said)
+            case _                                  => None
+        }
+
+    /// The number down a document, spelled as it was printed.
+    pub def numberAt(path: List[String], json: Util.Json.Json): Option[String] =
+        match at(path, json) {
+            case Some(Util.Json.Json.JNumber(n)) => Some("${n}")
+            case _                               => None
+        }
 }

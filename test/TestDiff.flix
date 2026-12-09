@@ -126,4 +126,40 @@ pub mod TestDiff {
     /// metre — the drawing reads the places and leaves the metres in the file.
     def sampled(ax: Float64, ay: Float64, bx: Float64, by: Float64): List[Apart.Metred] =
         {point = {x = ax, y = ay}, metre = 0.0} :: {point = {x = bx, y = by}, metre = 100.0} :: Nil
+    // ------------------------------------------------------- said to a program
+
+    /// The published square laid against itself: under `--json` one document on stdout,
+    /// both lines as their files say they are and both directions sampled, nothing apart.
+    @Test
+    def testJsonHoldsBothLinesAndBothDirections(): Unit \ Assert =
+        let file = "geometry/turned.geojson";
+        let ((code, disk), said) = Fixture.heard(() -> Fixture.onDisk(TestSurvey.squarePublished(), () -> Diff.exitCode(file :: file :: "--json" :: Nil)));
+        Assert.assertEq(expected = 0, code);
+        Assert.assertEq(expected = Nil, disk#wrote);
+        match said {
+            case one :: Nil =>
+                match Util.Json.parse(one) {
+                    case Ok(doc) =>
+                        Assert.assertEq(expected = Some("turned"), Fixture.textAt("lines" :: "1" :: "name" :: Nil, doc));
+                        Assert.assertEq(expected = Some("osm-centreline"), Fixture.textAt("lines" :: "0" :: "basis" :: Nil, doc));
+                        Assert.assertEq(expected = Some("0.0"), Fixture.numberAt("sampled" :: "0" :: "max_apart_m" :: Nil, doc));
+                        Assert.assertEq(expected = Some("turned"), Fixture.textAt("sampled" :: "1" :: "against" :: Nil, doc));
+                        Assert.assertEq(expected = Some(Util.Json.Json.JNull), Fixture.at("overlay" :: Nil, doc))
+                    case Err(_) => Assert.assertTrueWithMsg(false, "the document does not parse: ${one}")
+                }
+            case _ => Assert.assertTrueWithMsg(false, "diff --json said more or less than one document: ${said}")
+        }
+
+    /// A file that does not read is `{"error": ...}` on stderr at 1.
+    @Test
+    def testJsonSaysOnStderrWhyItCouldNotCompare(): Unit \ Assert =
+        let ((code, _), said) = Fixture.heard(() -> Fixture.onDisk(Map.empty(), () -> Diff.exitCode("a.geojson" :: "b.geojson" :: "--json" :: Nil)));
+        Assert.assertEq(expected = 1, code);
+        match said {
+            case one :: Nil =>
+                Assert.assertTrue(String.startsWith({prefix = "! "}, one));
+                Assert.assertTrue(Util.Json.parse(String.drop(2, one)) |> Result.toOption |> Option.flatMap(Fixture.textAt("error" :: Nil)) |> Option.nonEmpty)
+            case _ => Assert.assertTrueWithMsg(false, "said more or less than one document: ${said}")
+        }
+
 }
