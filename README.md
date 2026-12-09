@@ -63,11 +63,11 @@ All commands run through the Nix flake, from anywhere in the checkout; paths res
 
 | Command | Purpose |
 | --- | --- |
-| `nix run .#geometry -- survey <word> [--answer <file>] [--fetch] [--write]` | Survey a circuit from its kept answer and compare against the published bytes; `--fetch` asks OpenStreetMap now, `--write` lays the geometry |
+| `nix run .#geometry -- survey <word> [--answer <file>] [--fetch] [--write] [--json]` | Survey a circuit from its kept answer and compare against the published bytes; `--fetch` asks OpenStreetMap now, `--write` lays the geometry |
 | `nix run .#geometry -- regenerate [<word> ...] [--write \| --freeze]` | The property fence over every kept answer |
-| `nix run .#geometry -- diff <a.geojson> <b.geojson> [--every <m>] [--svg <out.svg>]` | Two geometries laid against each other in metres |
+| `nix run .#geometry -- diff <a.geojson> <b.geojson> [--every <m>] [--svg <out.svg>] [--json]` | Two geometries laid against each other in metres |
 | `nix run .#geometry -- elevation <word> [--fetch]` | Sample the surveyed places' heights from the circuit's source |
-| `nix run .#geometry -- probe <lat>,<lon> [--radius <km>]` | Ask OpenStreetMap what relations stand at a place, before a circuit has a config |
+| `nix run .#geometry -- probe <lat>,<lon> [--radius <km>] [--json]` | Ask OpenStreetMap what relations stand at a place, before a circuit has a config |
 | `nix run .#test` | `flix test` — readings off fixtures, no network, no files written — then `test/check-sources.mjs` |
 | `nix run .#fence` | `survey` over every kept answer, then `regenerate`; what CI runs |
 | `nix run .#check -- [--json] [<word> ...]` | The viewer's checks over every published geometry, or the words named, with no browser; fails on a `fail` only |
@@ -174,6 +174,8 @@ The circuit is named by the URL's fragment (`#le_mans`).
 **The repository's layout is said once, in `Circuit.flix`**: the input directory, the published directory and the names a circuit's directory keeps its inputs under. The warning listing kept files that answer no circuit reads those functions; a name spelled again beside a writer is a directory the warning stops calling out. `TestCircuit` holds a circuit's geometry path to its word.
 
 **One place decides an exit code**: every command is `arguments` over its own flag table and `asking` over its readings, and `Cli.Args.comeTo` turns either into a code. A `Verdict` — the drawing moved — is the negative answer the reader came for, said on stdout at 1; `Failed` is a run that never got to answer, said on stderr.
+
+**`--json` is the same answer for a program.** `survey`, `probe` and `diff` take it and print one JSON document where the sentences would have gone, on the same stream and at the same exit code: an answer or a verdict on stdout, and a run that never got to one on stderr as `{"error": ...}` beside whatever it had found. Every document carries `said`, the sentences it stands for. `survey` says what it `came_to` (`reproduces`, `moved` with the line the bytes `parted` at, `written`, `never_surveyed`, `stopped`) and, where the survey refused the answer, the `refusal`: its `kind` and what it found — the way the relation names and the answer lacks, each way left out of the chain with its length and its gap, the distance a line stands from where the config says. The refusals are values (`src/Survey/Refused.flix`) whose sentences are the ones the survey always printed. `probe` gives each relation's tags whole and its ways measured; `diff` each line as its file says it is and each direction's sampling. A wrong argument and `--help` stay sentences: they are answered before a word reads `--json`.
 `--help` is a value in `Parsed`, so `TestUsage.flix` asserts which answer a run of tokens comes to without running anything.
 
 Every tool is the asking and the reading of an answer; the asking stays in the command, and the reading sits in a module that opens nothing, so `nix run .#test` hands it a fixture.

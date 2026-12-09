@@ -1,10 +1,10 @@
 // The circuit geometry pipeline, under one jar:
 //
-//     nix run .#geometry -- survey    <circuit> [--answer <overpass.json>] [--fetch] [--write]
-//     nix run .#geometry -- diff      <a.geojson> <b.geojson> [--every <m>] [--svg <out.svg>]
+//     nix run .#geometry -- survey    <circuit> [--answer <overpass.json>] [--fetch] [--write] [--json]
+//     nix run .#geometry -- diff      <a.geojson> <b.geojson> [--every <m>] [--svg <out.svg>] [--json]
 //     nix run .#geometry -- elevation <circuit> [--fetch]
 //     nix run .#geometry -- regenerate [<circuit> ...] [--write | --freeze]
-//     nix run .#geometry -- probe     <lat>,<lon> [...] [--radius <km>]
+//     nix run .#geometry -- probe     <lat>,<lon> [...] [--radius <km>] [--json]
 //
 // Each word is a module — its readings, its asking if it asks one, and its
 // printing; this is the dispatch of a word, the usage a wrong one is answered

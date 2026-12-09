@@ -36,6 +36,7 @@ pub mod Survey {
     use Overpass.Answer.Element
     use Overpass.Answer.Member
     use Overpass.OpenStreetMap
+    use Survey.Refused.Refusal
     use Sys.Console
     use Util.GetOpt.ArgDescr
     use Util.GetOpt.OptionDescr
@@ -84,10 +85,15 @@ pub mod Survey {
     /// either line runs through is given its height out of them, or the circuit is
     /// refused.
     pub def geometry(text: String, elevation: Option[String], circuit: Circuit, figures: Circuit.Figures): Result[String, Read] =
+        surveying(text, elevation, circuit, figures) |> Result.mapErr(Survey.Refused.sentence)
+
+    /// The same, refused as a value: what a refusal found, beside the sentence it is
+    /// said in (`Survey.Refused`).
+    pub def surveying(text: String, elevation: Option[String], circuit: Circuit, figures: Circuit.Figures): Result[Refusal, Read] =
         forM(
-            reading  <- Overpass.Answer.read(text);
-            heights  <- keptHeights(elevation);
-            surveyed <- heightedOf(reading, circuit, figures, heights)
+            reading  <- Overpass.Answer.read(text) |> Result.mapErr(Refusal.Said);
+            heights  <- keptHeights(elevation) |> Result.mapErr(Refusal.Said);
+            surveyed <- heighted(reading, circuit, figures, heights)
         ) yield {text = text, answer = reading, geometry = surveyed}
 
     def keptHeights(elevation: Option[String]): Result[String, Option[Elevation.Kept]] =
@@ -104,12 +110,15 @@ pub mod Survey {
     /// The same, with every place given its height out of the kept samples where there are
     /// any.
     pub def heightedOf(reading: Answer, circuit: Circuit, figures: Circuit.Figures, heights: Option[Elevation.Kept]): Result[String, Geometry] =
+        heighted(reading, circuit, figures, heights) |> Result.mapErr(Survey.Refused.sentence)
+
+    def heighted(reading: Answer, circuit: Circuit, figures: Circuit.Figures, heights: Option[Elevation.Kept]): Result[Refusal, Geometry] =
         match circuit#relation {
             case Some(id) => fromRelation(reading, circuit, figures#lap, heights, id)
             case None     => fromBox(reading, circuit, figures#lap, heights)
         }
 
-    def fromRelation(reading: Answer, circuit: Circuit, lapLength: Float64, heights: Option[Elevation.Kept], relation: Int64): Result[String, Geometry] =
+    def fromRelation(reading: Answer, circuit: Circuit, lapLength: Float64, heights: Option[Elevation.Kept], relation: Int64): Result[Refusal, Geometry] =
         if (circuit#timedFrom == "")
             turnedRelation(reading, circuit, lapLength, heights, relation)
         else
@@ -127,12 +136,12 @@ pub mod Survey {
     /// A relation whose config names no role tags no member at the line, so its lap is
     /// chained from the one-way node nearest the authored place and turned at that place,
     /// as a box's lap is.
-    def turnedRelation(reading: Answer, circuit: Circuit, lapLength: Float64, heights: Option[Elevation.Kept], relation: Int64): Result[String, Geometry] =
+    def turnedRelation(reading: Answer, circuit: Circuit, lapLength: Float64, heights: Option[Elevation.Kept], relation: Int64): Result[Refusal, Geometry] =
         let nodes = Overpass.Answer.nodePlaces(reading#elements);
         let ways = reading#elements |> Overpass.Answer.byKind("way");
         match circuit#timingLine {
             case None =>
-                Err("'${circuit#word}' names no role and authors no timing line: nothing says where its lap is measured from")
+                Err(Refusal.Said("'${circuit#word}' names no role and authors no timing line: nothing says where its lap is measured from"))
             case Some(line) =>
                 forM(
                     rel      <- relationOf(reading, relation);
@@ -148,52 +157,49 @@ pub mod Survey {
     def oneWayNodes(segments: List[Segment]): List[Int64] =
         segments |> List.filter(segment -> segment#oneway) |> List.flatMap(segment -> segment#nodes)
 
-    def relationOf(reading: Answer, relation: Int64): Result[String, Element] =
+    def relationOf(reading: Answer, relation: Int64): Result[Refusal, Element] =
         match reading#elements |> Overpass.Answer.byKind("relation") |> Map.get(relation) {
             case Some(one) => Ok(one)
-            case None      => Err("the answer holds no relation ${relation}")
+            case None      => Err(Refusal.NoRelation(relation))
         }
 
     /// The relation member the lap is measured from. A circuit says which role tags it, and
     /// getting it wrong moves the whole field down the lap by the distance between two tagged
     /// lines while still drawing fine.
-    def lineOf(relation: Element, circuit: Circuit): Result[String, Int64] =
+    def lineOf(relation: Element, circuit: Circuit): Result[Refusal, Int64] =
         match List.find(member -> member#role == circuit#timedFrom, relation#members) {
             case Some(member) => Ok(member#ref)
-            case None         => Err("relation ${relation#id} tags no member with role '${circuit#timedFrom}'")
+            case None         => Err(Refusal.NoTimedMember({relation = relation#id, role = circuit#timedFrom}))
         }
 
     /// The line the lap is measured from, checked against where the circuit says it stands.
     /// A refusal lists the lines the relation does tag and how far each stands from the
     /// published place, which is the reading the reader needed in the first place.
-    def standsAtLine(members: List[Member], nodes: Map[Int64, Place], start: Int64, circuit: Circuit): Result[String, Float64] =
+    def standsAtLine(members: List[Member], nodes: Map[Int64, Place], start: Int64, circuit: Circuit): Result[Refusal, Float64] =
         match circuit#timingLine {
             case None => Ok(0.0)
             case Some(line) =>
                 match Map.get(start, nodes) {
                     case None =>
-                        Err("role=${circuit#timedFrom} names node ${start}, which the answer holds no place for")
+                        Err(Refusal.UnplacedLine({role = circuit#timedFrom, node = start}))
                     case Some(at) =>
                         let distance = apart(at, line#place);
                         let limit = line#within |> Option.getWithDefault(Circuit.nodeWithin());
                         if (distance > limit)
-                            Err(
-                                "role=${circuit#timedFrom} is ${Util.Format.fixed(1, distance)} m from the published timing line, which is not within ${Util.Format.whole(limit)} m. ${relationLines(members, nodes, line)}"
-                            )
+                            Err(Refusal.LineAway({role = circuit#timedFrom, metres = distance, within = limit, lines = relationLines(members, nodes, line)}))
                         else
                             Ok(distance)
                 }
         }
 
-    def relationLines(members: List[Member], nodes: Map[Int64, Place], line: Circuit.TimingLine): String =
-        let distances = List.filterMap(
+    def relationLines(members: List[Member], nodes: Map[Int64, Place], line: Circuit.TimingLine): List[{role = String, metres = Float64}] =
+        List.filterMap(
             member -> Option.map(
-                at -> "role=${member#role} is ${Util.Format.fixed(1, apart(at, line#place))} m from it",
+                at -> {role = member#role, metres = apart(at, line#place)},
                 Map.get(member#ref, nodes)
             ),
             List.filter(member -> member#kind == "node", members)
-        );
-        "The relation's lines: ${String.intercalate("; ", distances)}."
+        )
 
     // ---------------------------------------------------------------- chaining a lap
 
@@ -208,7 +214,7 @@ pub mod Survey {
 
     /// The lap: the ways the relation lists with no role, chained from the line the lap is
     /// measured from, turned to start there, and closed back onto it.
-    def chained(relation: Element, ways: Map[Int64, Element], nodes: Map[Int64, Place], start: Int64, bypassed: Option[List[Int64]]): Result[String, List[Int64]] =
+    def chained(relation: Element, ways: Map[Int64, Element], nodes: Map[Int64, Place], start: Int64, bypassed: Option[List[Int64]]): Result[Refusal, List[Int64]] =
         forM(
             segments <- lapSegments(relation, ways, bypassed);
             track    <- chain(segments, nodes, Some(start))
@@ -217,20 +223,20 @@ pub mod Survey {
     /// The pit lane, chained from whichever of its ways begins where no other way ends: a pit
     /// lane is drawn and never timed, so it has no line to start at and no expectation of
     /// closing back onto one.
-    def pitChained(relation: Element, ways: Map[Int64, Element], nodes: Map[Int64, Place]): Result[String, List[Int64]] =
+    def pitChained(relation: Element, ways: Map[Int64, Element], nodes: Map[Int64, Place]): Result[Refusal, List[Int64]] =
         pitSegments(relation, ways)
             |> Result.flatMap(segments -> chain(segments, nodes, None))
 
     /// The ways a lap is chained from are the ones the relation puts on no line at all, less
     /// the ones the config says the lap no longer runs.
-    def lapSegments(relation: Element, ways: Map[Int64, Element], bypassed: Option[List[Int64]]): Result[String, List[Segment]] =
+    def lapSegments(relation: Element, ways: Map[Int64, Element], bypassed: Option[List[Int64]]): Result[Refusal, List[Segment]] =
         let unlaid = relation#members
             |> List.filter(member -> member#kind == "way" and member#role == "")
             |> List.map(member -> member#ref);
         let named = Option.getWithDefault(Nil, bypassed);
         let unknown = named |> List.filter(id -> not List.memberOf(id, unlaid));
         if (not List.isEmpty(unknown))
-            Err("relation ${relation#id} lists no way under no role named ${unknown |> List.map(Int64.toString) |> String.intercalate(", ")}")
+            Err(Refusal.UnknownBypassed({relation = relation#id, ways = unknown}))
         else
             relation#members
                 |> List.filter(member -> member#kind == "way" and member#role == "" and not List.memberOf(member#ref, named))
@@ -238,35 +244,35 @@ pub mod Survey {
 
     /// A pit lane's members are named by their role alone: a relation may tag a node as part
     /// of a pit lane, and that is a member no line can be chained out of.
-    def pitSegments(relation: Element, ways: Map[Int64, Element]): Result[String, List[Segment]] =
+    def pitSegments(relation: Element, ways: Map[Int64, Element]): Result[Refusal, List[Segment]] =
         relation#members
             |> List.filter(member -> member#role == "pit_lane")
             |> Result.traverse(wayOf(relation, ways))
 
-    def wayOf(relation: Element, ways: Map[Int64, Element], member: Member): Result[String, Segment] =
+    def wayOf(relation: Element, ways: Map[Int64, Element], member: Member): Result[Refusal, Segment] =
         match Map.get(member#ref, ways) {
             case Some(way) => Ok({id = way#id, nodes = way#nodes, oneway = Map.get("oneway", way#tags) == Some("yes")})
-            case None      => Err("relation ${relation#id} names way ${member#ref}, which the answer does not hold")
+            case None      => Err(Refusal.MissingWay({relation = relation#id, way = member#ref}))
         }
 
     /// The walk. The way a lap opens with is the one carrying the line the race times across,
     /// which must be driven the way the race goes round; after it, a way drawn forwards is
     /// taken forwards and a way that is not driven one way may be taken backwards, which is
     /// what closes a lap out of ways each mapper drew in the direction they happened to walk.
-    pub def chain(segments: List[Segment], nodes: Map[Int64, Place], start: Option[Int64]): Result[String, List[Int64]] =
+    pub def chain(segments: List[Segment], nodes: Map[Int64, Place], start: Option[Int64]): Result[Refusal, List[Int64]] =
         match openedAt(segments, start) {
             case None =>
                 if (List.isEmpty(segments))
-                    Err("nothing is chained: the line the survey picked holds no way at all")
+                    Err(Refusal.Said("nothing is chained: the line the survey picked holds no way at all"))
                 else
-                    Err("no way opens the line: the chain walks from a way driven one way (oneway=yes), and needs one that runs into no other")
+                    Err(Refusal.Said("no way opens the line: the chain walks from a way driven one way (oneway=yes), and needs one that runs into no other"))
             case Some(first) =>
                 let walked = walked(segments, Set.insert(first#id, Set.empty()), first#nodes);
                 match leftOver(segments, walked#used, walked#ids, nodes) {
                     case Err(problem) => Err(problem)
                     case Ok(_) =>
                         if (Option.nonEmpty(start) and not closes(nodes, walked#ids))
-                            Err("the lap does not close: its last point stands ${unclosed(nodes, walked#ids)} m from its first")
+                            Err(Refusal.Unclosed(unclosed(nodes, walked#ids)))
                         else
                             Ok(walked#ids)
                 }
@@ -315,24 +321,20 @@ pub mod Survey {
     /// The ways the chain could not take, which is a failure and never a shortened lap.
     /// Every way left out is reported with what decides its remedy — its length, how far its
     /// nearest end stands from where the chain stopped, and whether it is driven one way.
-    def leftOver(segments: List[Segment], used: Set[Int64], ids: List[Int64], nodes: Map[Int64, Place]): Result[String, List[Int64]] =
+    def leftOver(segments: List[Segment], used: Set[Int64], ids: List[Int64], nodes: Map[Int64, Place]): Result[Refusal, List[Int64]] =
         let left = List.filter(segment -> not taken(segment, used), segments);
         if (List.isEmpty(left))
             Ok(ids)
         else
             match ids |> endPlace(nodes) {
-                case None => Err("the chain ended at a node the answer does not hold")
+                case None => Err(Refusal.Said("the chain ended at a node the answer does not hold"))
                 case Some(stopped) =>
-                    Err("ways left out of the chain: ${left |> List.map(segment -> straggled(segment, stopped, nodes)) |> String.intercalate("; ")}")
+                    Err(Refusal.LeftOut(left |> List.map(segment -> straggled(segment, stopped, nodes))))
             }
 
-    def straggled(segment: Segment, stopped: Place, nodes: Map[Int64, Place]): String = {
+    def straggled(segment: Segment, stopped: Place, nodes: Map[Int64, Place]): Survey.Refused.Straggler = {
         let points = segment#nodes |> List.filterMap(id -> Map.get(id, nodes));
-        let gap = nearestGap(stopped, points);
-        let near = gap < 0.5;
-        let drive = if (not segment#oneway) "" else if (near) ", driven the other way" else ", oneway";
-        let stands = if (near) "at" else "${Util.Format.fixed(1, gap)} m from";
-        "${segment#id} is ${points |> polylineMetres |> Float64.round |> Util.Format.whole} m, nearest end ${stands} where the chain stopped${drive}"
+        {way = segment#id, metres = polylineMetres(points), gap = nearestGap(stopped, points), oneway = segment#oneway}
     }
 
     /// How far the nearer end of a way stands from where the chain stopped.
@@ -361,10 +363,10 @@ pub mod Survey {
     /// The distance between a lap's last place and its first, spelled for the sentence that
     /// refuses a lap which does not come back to where it started. A place the answer does
     /// not hold is named as nothing rather than measured from the zero of the map.
-    def unclosed(nodes: Map[Int64, Place], ids: List[Int64]): String =
+    def unclosed(nodes: Map[Int64, Place], ids: List[Int64]): Option[Float64] =
         match (ids |> endPlace(nodes), ids |> startPlace(nodes)) {
-            case (Some(last), Some(to)) => Util.Format.fixed(1, apart(last, to))
-            case _                      => "nothing"
+            case (Some(last), Some(to)) => Some(apart(last, to))
+            case _                      => None
         }
 
     /// The ids turned to start at the line the lap is measured from, which is where the lap's
@@ -407,12 +409,12 @@ pub mod Survey {
     /// out. The zero
     /// turns at the projection of the authored place onto the lap rather than at a
     /// node, because a circuit may cross its own line between two nodes.
-    def fromBox(reading: Answer, circuit: Circuit, lapLength: Float64, heights: Option[Elevation.Kept]): Result[String, Geometry] =
+    def fromBox(reading: Answer, circuit: Circuit, lapLength: Float64, heights: Option[Elevation.Kept]): Result[Refusal, Geometry] =
         let nodes = Overpass.Answer.nodePlaces(reading#elements);
         let ways = reading#elements |> Overpass.Answer.byKind("way");
         match circuit#timingLine {
             case None =>
-                Err("'${circuit#word}' is surveyed from a box and authors no timing line: a box names nothing to measure from, so the line's place is all the zero has to stand on")
+                Err(Refusal.Said("'${circuit#word}' is surveyed from a box and authors no timing line: a box names nothing to measure from, so the line's place is all the zero has to stand on"))
             case Some(line) =>
                 forM(
                     segments <- boxSegments(ways);
@@ -428,7 +430,7 @@ pub mod Survey {
     /// Every raceway way of the answer is a segment: the question asked only raceways,
     /// and the tags carry the chain's one permission, which is the way round a way may
     /// be driven.
-    def boxSegments(ways: Map[Int64, Element]): Result[String, List[Segment]] =
+    def boxSegments(ways: Map[Int64, Element]): Result[Refusal, List[Segment]] =
         Ok(
             Map.toList(ways)
                 |> List.map(pair -> match pair {
@@ -441,12 +443,12 @@ pub mod Survey {
     /// The lap is the one closed way that passes the authored place within that place's
     /// crosshair. None is a box that holds no lap; more than one is a line two laps
     /// could ride, which no reading should pick between.
-    def lapOn(segments: List[Segment], nodes: Map[Int64, Place], line: Circuit.TimingLine): Result[String, Segment] =
+    def lapOn(segments: List[Segment], nodes: Map[Int64, Place], line: Circuit.TimingLine): Result[Refusal, Segment] =
         let limit = line#within |> Option.getWithDefault(Circuit.nodeWithin());
         match List.filter(segment -> loopsItself(segment) and distanceTo(segment, nodes, line#place) <= limit, segments) {
             case one :: Nil => Ok(one)
-            case Nil        => Err("no closed raceway way in the box passes within ${Util.Format.whole(limit)} m of the published timing line")
-            case many       => Err("${List.length(many)} closed raceway ways in the box pass the published timing line; the line cannot say which lap is timed on it")
+            case Nil        => Err(Refusal.NoLapAtLine(limit))
+            case many       => Err(Refusal.LapsAtLine(List.map(s -> s#id, many)))
         }
 
     def loopsItself(segment: Segment): Bool =
@@ -493,7 +495,7 @@ pub mod Survey {
     /// config may name the pit's ways outright, as a relation's
     /// members do; unnamed, exactly one hanging line is the pit and more than one is
     /// refused by name.
-    def pitOff(circuit: Circuit, segments: List[Segment], nodes: Map[Int64, Place], lap: Segment): Result[String, List[Segment]] =
+    def pitOff(circuit: Circuit, segments: List[Segment], nodes: Map[Int64, Place], lap: Segment): Result[Refusal, List[Segment]] =
         let lapPlaces = lap#nodes |> List.filterMap(id -> Map.get(id, nodes));
         // A closed ring touching the lap at one node hangs off it at *both* its ends and
         // would chain as a pit lane closing on itself; a kart ring is ground, not a line.
@@ -506,12 +508,12 @@ pub mod Survey {
                         if (List.length(hanging) <= 1)
                             Ok(hanging)
                         else
-                            Err("${List.length(hanging)} lines hang off the lap and no one says which is the pit lane: ${hanging |> List.map(s -> Int64.toString(s#id)) |> String.intercalate(", ")}; name the pit's ways in the config")
+                            Err(Refusal.PitsUnnamed(List.map(s -> s#id, hanging)))
                     case Some(names) =>
                         List.foldLeft(
                             (chosen, id) -> Result.flatMap(
                                 picked -> match List.find(s -> s#id == id, hanging) {
-                                    case None    => Err("the pit way ${id} the config names does not hang off the lap")
+                                    case None    => Err(Refusal.PitNotHanging(id))
                                     case Some(one) => Ok(List.append(picked, one :: Nil))
                                 },
                                 chosen
@@ -520,7 +522,7 @@ pub mod Survey {
                             names
                         )
                 }
-            case broken => Err("ways that hang off the lap at one end and not the other: ${List.map(segment -> standApart(segment, nodes, lapPlaces), broken) |> String.intercalate("; ")}")
+            case broken => Err(Refusal.HalfHanging(List.map(segment -> standApart(segment, nodes, lapPlaces), broken)))
         }
 
     def hangsOn(segment: Segment, nodes: Map[Int64, Place], lapPlaces: List[Place]): Bool =
@@ -545,13 +547,13 @@ pub mod Survey {
 
     /// How a stray way is named: its length, and how far its nearest end stands from
     /// the lap.
-    def standApart(segment: Segment, nodes: Map[Int64, Place], lapPlaces: List[Place]): String =
+    def standApart(segment: Segment, nodes: Map[Int64, Place], lapPlaces: List[Place]): {way = Int64, metres = Float64, gap = Float64} =
         let points = segment#nodes |> List.filterMap(id -> Map.get(id, nodes));
         let gap = match (List.head(points), List.last(points)) {
             case (Some(first), Some(last)) => Float64.min(nearestTo_away(first, lapPlaces), nearestTo_away(last, lapPlaces))
             case _                         => 0.0
         };
-        "${segment#id} is ${polylineMetres(points) |> Float64.round |> Util.Format.whole} m, nearest end ${Util.Format.fixed(1, gap)} m from the lap"
+        {way = segment#id, metres = polylineMetres(points), gap = gap}
 
     def nearestTo_away(at: Place, places: List[Place]): Float64 =
         List.foldLeft((least, other) -> Float64.min(least, apart(at, other)), beyond(), places)
@@ -579,15 +581,15 @@ pub mod Survey {
     /// the line's crosshair, and the lap is spun to open there. The place itself is the
     /// two surveyed places either side interpolated at the fall's fraction — degrees
     /// the survey did not hold are never invented, only asked between.
-    def turnAt(ids: List[Int64], nodes: Map[Int64, Place], line: Circuit.TimingLine): Result[String, Turn] =
+    def turnAt(ids: List[Int64], nodes: Map[Int64, Place], line: Circuit.TimingLine): Result[Refusal, Turn] =
         let limit = line#within |> Option.getWithDefault(Circuit.nodeWithin());
         let closed = withoutLast(ids);
         let places = List.filterMap(id -> Map.get(id, nodes), closed);
         if (List.length(places) != List.length(closed))
-            Err("the chain ran through a node the answer holds no place for")
+            Err(Refusal.Said("the chain ran through a node the answer holds no place for"))
         else
             match parallelOf(places) {
-                case None => Err("the lap holds no place to lay a parallel on")
+                case None => Err(Refusal.Said("the lap holds no place to lay a parallel on"))
                 case Some(parallel) =>
                     let drawn = List.map(projectOn(parallel), places);
                     let there = projectOn(parallel, line#place);
@@ -598,7 +600,7 @@ pub mod Survey {
                     match scanFor(there, heads, tails, froms, tos, 0, (beyond(), 0, 0.0, line#place)) {
                         case (distance, at, _, dropped) =>
                             if (distance > limit)
-                                Err("the lap passes ${Util.Format.fixed(1, distance)} m from the published timing line, which is not within ${Util.Format.whole(limit)} m")
+                                Err(Refusal.LapAway({metres = distance, within = limit}))
                             else
                                 Ok({
                                     ids = List.append(turnedId() :: List.append(List.drop(at + 1, closed), List.take(at + 1, closed)), turnedId() :: Nil),
@@ -648,7 +650,7 @@ pub mod Survey {
     /// so that a crest or a dip on a line straight on the plan is a point the drawing keeps.
     /// Its length and its nodes' metres are measured over the nodes, as a line without
     /// heights is.
-    def laidOut(reading: Answer, nodes: Map[Int64, Place], lap: List[Int64], pit: List[Int64], circuit: Circuit, lapLength: Float64, heights: Option[Elevation.Kept]): Result[String, Geometry] = {
+    def laidOut(reading: Answer, nodes: Map[Int64, Place], lap: List[Int64], pit: List[Int64], circuit: Circuit, lapLength: Float64, heights: Option[Elevation.Kept]): Result[Refusal, Geometry] = {
         let lapNodes = List.filterMap(id -> Map.get(id, nodes), lap);
         let pitNodes = List.filterMap(id -> Map.get(id, nodes), pit);
         let both = List.append(lapNodes, pitNodes);
@@ -702,20 +704,20 @@ pub mod Survey {
         pit     = List[Float64]
     }
 
-    def heightsAlong(circuit: Circuit, heights: Option[Elevation.Kept], lapNodes: List[Place], pitNodes: List[Place]): Result[String, Option[Heights]] =
+    def heightsAlong(circuit: Circuit, heights: Option[Elevation.Kept], lapNodes: List[Place], pitNodes: List[Place]): Result[Refusal, Option[Heights]] =
         match heights {
             case None => Ok(None)
             case Some(kept) =>
                 forM(
-                    lap <- Elevation.heightsOf(circuit, kept, lapNodes);
-                    pit <- Elevation.heightsOf(circuit, kept, pitNodes)
+                    lap <- Elevation.heightsOf(circuit, kept, lapNodes) |> Result.mapErr(Refusal.Said);
+                    pit <- Elevation.heightsOf(circuit, kept, pitNodes) |> Result.mapErr(Refusal.Said)
                 ) yield Some({dataset = kept#dataset, lap = lap, pit = pit})
         }
 
-    def laidWith(reading: Answer, lapNodes: List[Place], pitNodes: List[Place], both: List[Place], circuit: Circuit, lapLength: Float64, lines: Option[Heights], walking: {lap = List[Between], pit = List[Between]}): Result[String, Geometry] = {
+    def laidWith(reading: Answer, lapNodes: List[Place], pitNodes: List[Place], both: List[Place], circuit: Circuit, lapLength: Float64, lines: Option[Heights], walking: {lap = List[Between], pit = List[Between]}): Result[Refusal, Geometry] = {
         match parallelOf(both) {
             case None =>
-                Err("the answer holds no place of this lap, so there is no parallel to lay either line on")
+                Err(Refusal.Said("the answer holds no place of this lap, so there is no parallel to lay either line on"))
             case Some(parallel) =>
                 let lapPoints = lapNodes |> List.map(projectOn(parallel));
                 let pitPoints = pitNodes |> List.map(projectOn(parallel));
@@ -725,9 +727,7 @@ pub mod Survey {
                 // box is held to what its pick measures; a relation's roles picked its
                 // lap before anything was measured.
                 if (circuit#relation == None and Float64.abs(measured - lapLength) > lapLength * Circuit.lengthTolerance())
-                    Err(
-                        "the lap the line stands on measures ${Util.Format.whole(measured)} m, which is not within ${Util.Format.whole(Circuit.lengthTolerance() * 100.0)} percent of the ${Util.Format.whole(lapLength)} m the circuit publishes"
-                    )
+                    Err(Refusal.LapLength({measured = measured, percent = Circuit.lengthTolerance() * 100.0, published = lapLength}))
                 else
                     let stretch = lapLength / measured;
                     let metres = List.map(each -> each * stretch, surveyed);
@@ -1218,7 +1218,8 @@ pub mod Survey {
         answer  = String,
         named   = Bool,
         fetch   = Bool,
-        write   = Bool
+        write   = Bool,
+        json    = Bool
     }
 
     pub def parse(args: List[String]): Result[ArgsError, Request] =
@@ -1232,13 +1233,15 @@ pub mod Survey {
             scanned#words,
             Cli.Args.lastNamed(answerNamed, scanned#options),
             List.exists(isFetched, scanned#options),
-            List.exists(isWriting, scanned#options)
+            List.exists(isWriting, scanned#options),
+            List.memberOf(Setting.Json, scanned#options)
         )
 
     enum Setting with Eq {
         case Answer(String)
         case Fetch
         case Help
+        case Json
         case Writing
     }
 
@@ -1261,7 +1264,8 @@ pub mod Survey {
             optionNames   = "write" :: Nil,
             argDescriptor = ArgDescr.NoArg(Setting.Writing),
             explanation   = "lay the geometry file down instead of answering whether\nthe survey still draws the kept bytes"
-        } :: Nil
+        } ::
+        Cli.Args.jsonDescr(Setting.Json) :: Nil
 
     def isHelp(setting: Setting): Bool =
         setting == Setting.Help
@@ -1270,7 +1274,7 @@ pub mod Survey {
     /// and a survey that read it as a path would report a file that cannot be
     /// opened rather than an argument it was not given. GetOpt hands the argument
     /// over as it came; it is the completing that refuses one.
-    def complete(named: List[String], answer: Option[String], fetch: Bool, write: Bool): Result[ArgsError, Request] =
+    def complete(named: List[String], answer: Option[String], fetch: Bool, write: Bool, json: Bool): Result[ArgsError, Request] =
         match answer {
             case Some(path) if Cli.Args.isFlag(path) =>
                 Err(ArgsError.ParseErrors("--answer names no file to read" :: Nil))
@@ -1286,7 +1290,8 @@ pub mod Survey {
                                     answer = answer |> Option.getWithDefault(Circuit.keptAnswer(circuit)),
                                     named = Option.nonEmpty(answer),
                                     fetch = fetch,
-                                    write = write
+                                    write = write,
+                                    json = json
                                 })
                         }
                 }
@@ -1312,7 +1317,7 @@ pub mod Survey {
 
     pub def usage(): String =
         Util.GetOpt.usageInfo(
-            "usage: nix run .#geometry -- survey <circuit> [--answer <overpass.json>] [--fetch] [--write]",
+            "usage: nix run .#geometry -- survey <circuit> [--answer <overpass.json>] [--fetch] [--write] [--json]",
             optionDescrs()
         )
 
@@ -1344,44 +1349,86 @@ pub mod Survey {
     /// repository publishes. It reads and does nothing else — no runner is asked and no
     /// file is written — and its type is what says so.
     pub def reproduces(asked: Request): Outcome \ Store.Reading =
-        fromKept(asked, compared(asked))
+        told(asked, {kept = None, came = fromKept(asked, compared(asked))})
 
     /// The kept answer laid down as the published geometry.
     def relaid(asked: Request): Outcome \ { Store.Reading, Store.Publishing } =
-        fromKept(asked, published(asked))
+        told(asked, {kept = None, came = fromKept(asked, published(asked))})
 
     /// A runner asked now, its answer kept once it surveys, then laid or compared
-    /// however `--write` says.
-    def refetched(asked: Request): Outcome \ { Store.Reading, Store.Keeping, Store.Publishing, OpenStreetMap, Console } =
-        match fetchedAndKept(asked) {
-            case Err(problem) => Outcome.Failed("${problem}")
-            case Ok(spelled)  =>
-                if (asked#write)
-                    published(asked, spelled)
-                else
-                    compared(asked, spelled)
+    /// however `--write` says. The line saying what was kept is printed before what the
+    /// run came to, as it was kept before anything was laid.
+    def refetched(asked: Request): Outcome \ { Store.Reading, Store.Keeping, Store.Publishing, OpenStreetMap, Console } = {
+        let ran = match fetchedAndKept(asked) {
+            case Err(stopped)        => {kept = None, came = Came.Stopped(stopped)}
+            case Ok((spelled, kept)) =>
+                {kept = Some(kept), came = if (asked#write) published(asked, spelled) else compared(asked, spelled)}
+        };
+        if (asked#json)
+            ()
+        else
+            foreach (kept <- ran#kept) Console.println(keptLine(asked, kept));
+        told(asked, ran)
+    }
+
+    /// What a run came to, before it is said: the answer it kept, if it asked for one,
+    /// and where it ended.
+    pub type alias Ran = {
+        kept = Option[Kept],
+        came = Came
+    }
+
+    /// An answer kept: how many elements it holds and when OpenStreetMap says it was
+    /// surveyed.
+    pub type alias Kept = {
+        elements   = Int32,
+        surveyedAt = Option[String]
+    }
+
+    pub enum Came {
+        case NeverSurveyed
+        case Reproduces
+        case Moved(String, String)
+        case Written
+        case Stopped(Stopped)
+    }
+
+    /// Why a run stopped short of an answer: a file or a runner that would not answer,
+    /// or a survey that refused what it was given.
+    pub enum Stopped {
+        case Unread(CliError)
+        case Refused({answer = String, lead = String, refusal = Refusal})
+    }
+
+    instance ToString[Stopped] {
+        pub def toString(stopped: Stopped): String = match stopped {
+            case Stopped.Unread(problem) => "${problem}"
+            case Stopped.Refused(r)      => "${r#answer}: ${r#lead}${r#refusal}"
         }
+    }
+
+    def unread(problem: String): Came = Came.Stopped(Stopped.Unread(CliError.Reading(problem)))
 
     /// The answer a runner gives now, kept where `--answer` points — the circuit's own
-    /// directory when it names none — once the survey has read it with no heights, and
-    /// the line naming how big an answer it is printed. It is kept before anything is
-    /// laid, since an answer that surveys nothing is evidence nobody can re-run.
-    def fetchedAndKept(asked: Request): Result[CliError, String] \ { Store.Reading, Store.Keeping, OpenStreetMap, Console } =
+    /// directory when it names none — once the survey has read it with no heights. It
+    /// is kept before anything is laid, since an answer that surveys nothing is evidence
+    /// nobody can re-run.
+    def fetchedAndKept(asked: Request): Result[Stopped, (String, Kept)] \ { Store.Reading, Store.Keeping, OpenStreetMap } =
         forM(
-            spelled <- Overpass.askSurvey(asked#circuit) |> Result.mapErr(problem -> CliError.Reading("${asked#circuit#word}: ${problem}"));
-            figures <- Spec.read(asked#circuit) |> Result.mapErr(CliError.Reading);
+            spelled <- Overpass.askSurvey(asked#circuit) |> Result.mapErr(problem -> Stopped.Unread(CliError.Reading("${asked#circuit#word}: ${problem}")));
+            figures <- Spec.read(asked#circuit) |> Result.mapErr(problem -> Stopped.Unread(CliError.Reading(problem)));
             read    <- surveyed(asked, spelled, None, figures);
-            _       <- keep(asked, read)
-        ) yield spelled
+            _       <- Cli.Errors.keepFile(asked#answer, read#text) |> Result.mapErr(Stopped.Unread)
+        ) yield (spelled, {elements = List.length(read#answer#elements), surveyedAt = read#answer#surveyedAt})
 
     /// The kept answer — or the one `--answer` names — handed to `lay`. Finding nothing
     /// is the one reading with two right answers, which is why it is told apart here:
     /// `--answer` naming nothing is a mistake to report, while a circuit with no kept
     /// answer and no served geometry has simply never been surveyed.
-    def fromKept(asked: Request, lay: String -> Outcome \ ef): Outcome \ ef + Store.Reading =
+    def fromKept(asked: Request, lay: String -> Came \ ef): Came \ ef + Store.Reading =
         match keptAnswerText(asked) {
-            case Err(problem)      => Outcome.Failed("${problem}")
-            case Ok(None)          => Outcome.Done(neverSurveyed(asked) :: Nil)
+            case Err(problem)      => Came.Stopped(Stopped.Unread(problem))
+            case Ok(None)          => Came.NeverSurveyed
             case Ok(Some(spelled)) => lay(spelled)
         }
 
@@ -1413,10 +1460,10 @@ pub mod Survey {
 
     /// What an answer draws, read with the circuit's spec and kept heights, as the bytes
     /// a geometry file is written in.
-    def drawn(asked: Request, spelled: String): Result[CliError, String] \ Store.Reading =
+    def drawn(asked: Request, spelled: String): Result[Stopped, String] \ Store.Reading =
         forM(
-            figures <- Spec.read(asked#circuit) |> Result.mapErr(CliError.Reading);
-            heights <- Elevation.keptText(asked#circuit) |> Result.mapErr(CliError.Reading);
+            figures <- Spec.read(asked#circuit) |> Result.mapErr(problem -> Stopped.Unread(CliError.Reading(problem)));
+            heights <- Elevation.keptText(asked#circuit) |> Result.mapErr(problem -> Stopped.Unread(CliError.Reading(problem)));
             read    <- surveyed(asked, spelled, heights, figures)
         ) yield Geometry.Write.file(asked#circuit, figures, read#geometry)
 
@@ -1430,70 +1477,143 @@ pub mod Survey {
     /// before it is kept, and then with the kept heights, to lay it. The kept heights
     /// cannot guard the keeping, since a node OpenStreetMap moved has none until
     /// `elevation --fetch` samples the kept answer, and it samples nothing else.
-    def surveyed(asked: Request, spelled: String, heights: Option[String], figures: Circuit.Figures): Result[CliError, Read] =
-        match geometry(spelled, heights, asked#circuit, figures) {
+    def surveyed(asked: Request, spelled: String, heights: Option[String], figures: Circuit.Figures): Result[Stopped, Read] =
+        match surveying(spelled, heights, asked#circuit, figures) {
             case Ok(read) => Ok(read)
-            case Err(problem) =>
-                match (asked#fetch, heights) {
-                    case (true, None)    => Err(CliError.Reading("${asked#answer}: the answer surveys nothing: ${problem}"))
-                    case (true, Some(_)) => Err(CliError.Reading("${asked#answer}: the answer is kept, and ${problem}"))
-                    case _               => Err(CliError.Reading("${asked#answer}: ${problem}"))
-                }
+            case Err(refusal) =>
+                let lead = match (asked#fetch, heights) {
+                    case (true, None)    => "the answer surveys nothing: "
+                    case (true, Some(_)) => "the answer is kept, and "
+                    case _               => ""
+                };
+                Err(Stopped.Refused({answer = asked#answer, lead = lead, refusal = refusal}))
         }
 
-    /// `--fetch`'s keeping, and the line saying what it kept.
-    def keep(asked: Request, read: Read): Result[CliError, Unit] \ { Store.Keeping, Console } =
-        Cli.Errors.keepFile(asked#answer, read#text)
-            |> Result.map(_ -> Console.println(keptLine(asked, read#answer)))
-
     /// What the asking left beside the circuit.
-    def keptLine(asked: Request, reading: Answer): String =
-        let elements = reading#elements |> List.length |> Int32.toString;
-        let stamp = match reading#surveyedAt {
+    def keptLine(asked: Request, kept: Kept): String =
+        let stamp = match kept#surveyedAt {
             case None     => ""
             case Some(at) => ", surveyed at ${at}"
         };
-        "${asked#circuit#word}: kept an answer of ${elements} elements${stamp} at ${asked#answer}"
+        "${asked#circuit#word}: kept an answer of ${kept#elements} elements${stamp} at ${asked#answer}"
 
     /// What the answer draws laid against the kept geometry.
-    def compared(asked: Request, spelled: String): Outcome \ Store.Reading =
+    def compared(asked: Request, spelled: String): Came \ Store.Reading =
         match drawn(asked, spelled) {
-            case Err(problem) => Outcome.Failed("${problem}")
+            case Err(stopped) => Came.Stopped(stopped)
             case Ok(written)  =>
                 match Store.Reading.exists(asked#circuit#file) {
-                    case Err(problem) => Outcome.Failed(problem)
-                    case Ok(false)    => Outcome.Failed("${asked#circuit#file}: no geometry to compare against — --write lays one")
+                    case Err(problem) => unread(problem)
+                    case Ok(false)    => unread("${asked#circuit#file}: no geometry to compare against — --write lays one")
                     case Ok(true) =>
                         match Cli.Errors.readFile(asked#circuit#file) {
-                            case Err(problem)  => Outcome.Failed("${problem}")
-                            case Ok(served)    => against(asked, written, served)
+                            case Err(problem)  => Came.Stopped(Stopped.Unread(problem))
+                            case Ok(served)    => against(written, served)
                         }
                 }
         }
 
     /// What the answer draws, published as the circuit's geometry.
-    def published(asked: Request, spelled: String): Outcome \ { Store.Reading, Store.Publishing } =
+    def published(asked: Request, spelled: String): Came \ { Store.Reading, Store.Publishing } =
         match drawn(asked, spelled) {
-            case Err(problem) => Outcome.Failed("${problem}")
+            case Err(stopped) => Came.Stopped(stopped)
             case Ok(written)  =>
                 match Cli.Errors.publishFile(asked#circuit#file, written) {
-                    case Err(problem) => Outcome.Failed("${problem}")
-                    case Ok(_)        => Outcome.Done("${asked#circuit#word}: geometry written from ${asked#answer}" :: Nil)
+                    case Err(problem) => Came.Stopped(Stopped.Unread(problem))
+                    case Ok(_)        => Came.Written
                 }
         }
 
     /// Whether the bytes the survey draws are the bytes this repository publishes. That they are
-    /// not is the answer the run was asked for rather than a run that failed, so it is
-    /// said on stdout and exits 1.
-    def against(asked: Request, written: String, served: String): Outcome =
-        if (written == served)
-            Outcome.Done("${asked#circuit#word}: reproduces the kept geometry, every point and metre of it" :: Nil)
-        else
-            Outcome.Verdict(
-                "${asked#circuit#word}: the kept geometry is not what the kept answer draws"
-                    :: "  ${firstPart(written, served)}"
-                    :: Nil
-            )
+    /// not is the answer the run was asked for rather than a run that failed.
+    def against(written: String, served: String): Came =
+        if (written == served) Came.Reproduces else Came.Moved(written, served)
+
+    // ------------------------------------------------------------------ the saying
+
+    /// What a run came to, said: sentences, or with `--json` one document. That the
+    /// bytes moved is said on stdout and exits 1; a run that stopped short is said on
+    /// stderr.
+    def told(asked: Request, ran: Ran): Outcome =
+        if (asked#json) inJson(asked, ran) else spoken(asked, ran#came)
+
+    def spoken(asked: Request, came: Came): Outcome =
+        match came {
+            case Came.NeverSurveyed    => Outcome.Done(neverSurveyed(asked) :: Nil)
+            case Came.Reproduces       => Outcome.Done(reproducesLine(asked) :: Nil)
+            case Came.Moved(w, served) => Outcome.Verdict(movedLines(asked, w, served))
+            case Came.Written          => Outcome.Done(writtenLine(asked) :: Nil)
+            case Came.Stopped(stopped) => Outcome.Failed("${stopped}")
+        }
+
+    def reproducesLine(asked: Request): String =
+        "${asked#circuit#word}: reproduces the kept geometry, every point and metre of it"
+
+    def writtenLine(asked: Request): String =
+        "${asked#circuit#word}: geometry written from ${asked#answer}"
+
+    def movedLines(asked: Request, written: String, served: String): List[String] =
+        "${asked#circuit#word}: the kept geometry is not what the kept answer draws"
+            :: "  ${firstPart(written, served)}"
+            :: Nil
+
+    /// The run as one document: the circuit, the answer it read, what it came to, the
+    /// answer it kept, and the sentences it would have said. Where the bytes moved, the
+    /// line they part at and each side of it; where the survey refused, the refusal with
+    /// what it found.
+    def inJson(asked: Request, ran: Ran): Outcome = {
+        let common =
+            ("word", Cli.Json.text(asked#circuit#word))
+            :: ("answer", Cli.Json.text(asked#answer))
+            :: ("geometry", Cli.Json.text(asked#circuit#file))
+            :: ("kept", Cli.Json.maybe(keptJson, ran#kept))
+            :: Nil;
+        let keptSaid = ran#kept |> Option.map(keptLine(asked)) |> Option.toList;
+        let saying = (outcome, more) -> ("came_to", Cli.Json.text(outcome)) :: List.append(more, common);
+        let done = (outcome, said) -> Cli.Json.object(("said", Cli.Json.texts(List.append(keptSaid, said))) :: saying(outcome, Nil));
+        match ran#came {
+            case Came.NeverSurveyed => Cli.Json.answered(false, done("never_surveyed", neverSurveyed(asked) :: Nil))
+            case Came.Reproduces    => Cli.Json.answered(false, done("reproduces", reproducesLine(asked) :: Nil))
+            case Came.Written       => Cli.Json.answered(false, done("written", writtenLine(asked) :: Nil))
+            case Came.Moved(written, served) =>
+                Cli.Json.answered(true, Cli.Json.object(
+                    ("said", Cli.Json.texts(List.append(keptSaid, movedLines(asked, written, served))))
+                    :: saying("moved", ("parted", partedJson(written, served)) :: Nil)
+                ))
+            case Came.Stopped(stopped) =>
+                let refusal = match stopped {
+                    case Stopped.Refused(r) => ("refusal", Survey.Refused.json(r#refusal)) :: Nil
+                    case Stopped.Unread(_)  => Nil
+                };
+                Cli.Json.failed("${stopped}", ("said", Cli.Json.texts(keptSaid)) :: saying("stopped", refusal))
+        }
+    }
+
+    def keptJson(kept: Kept): Util.Json.Json =
+        Cli.Json.object(
+            ("elements", Cli.Json.count(kept#elements))
+            :: ("surveyed_at", Cli.Json.maybe(Cli.Json.text, kept#surveyedAt))
+            :: Nil
+        )
+
+    /// Where the drawn bytes and the published ones part: the line, counted from one,
+    /// and each side of it whole, or null where that side has nothing left.
+    def partedJson(written: String, served: String): Util.Json.Json = {
+        let (at, mine, theirs) = partOf(String.lines(written), String.lines(served), 1);
+        Cli.Json.object(
+            ("line", Cli.Json.count(at))
+            :: ("in_the_file", Cli.Json.maybe(Cli.Json.text, theirs))
+            :: ("from_the_answer", Cli.Json.maybe(Cli.Json.text, mine))
+            :: Nil
+        )
+    }
+
+    def partOf(written: List[String], kept: List[String], at: Int32): (Int32, Option[String], Option[String]) =
+        match (written, kept) {
+            case (one :: more, only :: rest) =>
+                if (one == only) partOf(more, rest, at + 1) else (at, Some(one), Some(only))
+            case _ => (at, List.head(written), List.head(kept))
+        }
 
     /// Where two files part: the line they part at, and what each of them says there, cut
     /// short.

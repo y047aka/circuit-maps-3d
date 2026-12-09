@@ -99,7 +99,7 @@ The check that a pull request does not carry data and rules together waits for p
 
 ### 3. Output an agent reads
 
-- `probe`, `survey`'s refusals and `diff` gain `--json`: way ids, lengths, roles and distances as data rather than prose.
+- `probe`, `survey`'s refusals and `diff` gain `--json`: way ids, lengths, roles and distances as data rather than prose — **done**. Each prints one document on the stream its sentences would have gone to, at their exit code, carrying those sentences as `said`. The survey's refusals became values (`Survey.Refused`) whose sentences are word for word the strings they were, so the prose a person reads and the fields a program reads cannot drift apart. `regenerate` and `elevation` do not take it yet.
 - The viewer's checks (`viewer/src/Circuit/Checks.elm`) are run without a browser — **done**: `nix run .#check [--json] [word...]` compiles `viewer/src/Headless.elm`, a `Platform.worker` around the same `Checks.run` the page calls, and `viewer/checks.mjs` runs it under Node over the published files, in CI as well. They stay a second, independent implementation of the profile beside `src/Geometry.flix`, not a copy of it.
   Only a `fail` fails the run; a `warn` is a question for the review, so it is printed and passes. When it came in, every circuit read with no `fail` and no `warn`.
 
@@ -126,7 +126,7 @@ The check that a pull request does not carry data and rules together waits for p
 | --- | --- | --- |
 | 1 | Measure the CLI's start; keep the built jar. Code owners and branch protection — **done**, but for the ruleset, which is a setting | Small, and everything after rests on it |
 | 2 | Split the effects; `Publish` apart — **done** | The fence's properties held by the compiler |
-| 3 | `--json`; the Elm checks run headless — **the checks done** | The agent reads its evidence |
+| 3 | `--json`; the Elm checks run headless — **done** | The agent reads its evidence |
 | 4 | `config.json`, `decisions.json`; the skills in the repository | Memory across sessions; data apart from rules |
 | 5 | Snapshots and `fit` | The last step resting on a person's eye |
 

@@ -281,9 +281,9 @@ pub mod TestSurvey {
             case _         => 5513.0
         }
 
-    def refused(phrase: String, read: Result[String, a]): Bool =
+    def refused(phrase: String, read: Result[e, a]): Bool with ToString[e] =
         match read {
-            case Err(problem) => String.contains({substr = phrase}, problem)
+            case Err(problem) => String.contains({substr = phrase}, "${problem}")
             case Ok(_)        => false
         }
 
@@ -905,7 +905,7 @@ pub mod TestSurvey {
 
     /// A run of the survey word over the square: from its kept answer, `--write` or not.
     def asked(write: Bool): Survey.Request =
-        {circuit = filedSquare(), answer = Circuit.keptAnswer(filedSquare()), named = false, fetch = false, write = write}
+        {circuit = filedSquare(), answer = Circuit.keptAnswer(filedSquare()), named = false, fetch = false, write = write, json = false}
 
     /// The word run as `Main` runs it, over a disk of fixtures, with a console that keeps
     /// what it says and an OpenStreetMap that answers nothing.
@@ -988,7 +988,7 @@ pub mod TestSurvey {
         if (question == Overpass.Query.survey(7i64)) Ok(square(7)) else Err("asked something else: ${question}")
 
     def fetched(write: Bool): Survey.Request =
-        {circuit = filedSquare(), answer = Circuit.keptAnswer(filedSquare()), named = false, fetch = true, write = write}
+        {circuit = filedSquare(), answer = Circuit.keptAnswer(filedSquare()), named = false, fetch = true, write = write, json = false}
 
     /// `--fetch` run as `Main` runs it, over a disk and a runner of fixtures: what it came
     /// to, the disk after, what it asked and what it said.
@@ -1039,6 +1039,92 @@ pub mod TestSurvey {
         match outcome {
             case Outcome.Failed(problem) => Assert.assertTrue(String.contains({substr = "every Overpass runner failed"}, problem))
             case _ => Assert.assertTrueWithMsg(false, "a run no runner answered did not fail")
+        }
+
+    // ------------------------------------------------- the word, said to a program
+
+    def inJson(request: Survey.Request): Survey.Request = { json = true | request }
+
+    /// Under `--json` the fence's answer is one document on stdout, carrying the sentence
+    /// it would have printed: the prose and the data are one answer.
+    @Test
+    def testJsonSaysTheFenceReproducedBesideItsSentence(): Unit \ Assert =
+        let (outcome, disk) = Fixture.onDisk(squarePublished(), () -> Survey.reproduces(inJson(asked(false))));
+        Assert.assertEq(expected = Nil, disk#wrote);
+        match Fixture.document(outcome) {
+            case Some((true, doc)) =>
+                Assert.assertEq(expected = Some("reproduces"), Fixture.textAt("came_to" :: Nil, doc));
+                Assert.assertEq(expected = Some("turned"), Fixture.textAt("word" :: Nil, doc));
+                Assert.assertEq(expected = Some("turned: reproduces the kept geometry, every point and metre of it"), Fixture.textAt("said" :: "0" :: Nil, doc))
+            case _ => Assert.assertTrueWithMsg(false, "the fence's answer was not one document on stdout")
+        }
+
+    /// Bytes that moved are still the verdict, on stdout at 1, and the document names the
+    /// line they part at with each side of it whole.
+    @Test
+    def testJsonSaysWhereThePublishedBytesParted(): Unit \ Assert =
+        let moved = Map.adjust(text -> String.replace({src = "\"clockwise\""}, {dst = "\"counter_clockwise\""}, text), "geometry/turned.geojson", squarePublished());
+        let (outcome, _) = Fixture.onDisk(moved, () -> Survey.reproduces(inJson(asked(false))));
+        match outcome {
+            case Outcome.Verdict(_) => ()
+            case _ => Assert.assertTrueWithMsg(false, "bytes that moved were no verdict")
+        };
+        match Fixture.document(outcome) {
+            case Some((true, doc)) =>
+                Assert.assertEq(expected = Some("moved"), Fixture.textAt("came_to" :: Nil, doc));
+                Assert.assertTrue(Option.nonEmpty(Fixture.numberAt("parted" :: "line" :: Nil, doc)));
+                Assert.assertTrue(Fixture.textAt("parted" :: "in_the_file" :: Nil, doc) |> Option.exists(String.contains({substr = "counter_clockwise"})));
+                Assert.assertTrue(Fixture.textAt("parted" :: "from_the_answer" :: Nil, doc) |> Option.exists(line -> not String.contains({substr = "counter_clockwise"}, line)))
+            case _ => Assert.assertTrueWithMsg(false, "a verdict was not one document on stdout")
+        }
+
+    /// A refusal goes to stderr at 1 as a document whose `refusal` carries what the
+    /// survey found — here the way the relation names and the answer lacks — beside the
+    /// sentence a person would have read.
+    @Test
+    def testJsonCarriesWhatARefusalFound(): Unit \ Assert =
+        let wayless = Map.insert(Circuit.keptAnswer(filedSquare()), answer(relation(7, members()) :: List.append(places(), pitWays())), squarePublished());
+        let (outcome, disk) = Fixture.onDisk(wayless, () -> Survey.reproduces(inJson(asked(false))));
+        Assert.assertEq(expected = Nil, disk#wrote);
+        match Fixture.document(outcome) {
+            case Some((false, doc)) =>
+                Assert.assertEq(expected = Some("stopped"), Fixture.textAt("came_to" :: Nil, doc));
+                Assert.assertEq(expected = Some("missing_way"), Fixture.textAt("refusal" :: "kind" :: Nil, doc));
+                Assert.assertEq(expected = Some("7"), Fixture.numberAt("refusal" :: "relation" :: Nil, doc));
+                Assert.assertTrue(Option.nonEmpty(Fixture.numberAt("refusal" :: "way" :: Nil, doc)));
+                // The sentence is the one the run says without `--json`, word for word.
+                let (spoken, _) = Fixture.onDisk(wayless, () -> Survey.reproduces(asked(false)));
+                match spoken {
+                    case Outcome.Failed(problem) => Assert.assertEq(expected = Some(problem), Fixture.textAt("error" :: Nil, doc))
+                    case _ => Assert.assertTrueWithMsg(false, "the refusal said without --json was no failure")
+                }
+            case _ => Assert.assertTrueWithMsg(false, "a refusal was not one document on stderr")
+        }
+
+    /// `--fetch --json` prints nothing before its document: what it kept is a field of it.
+    @Test
+    def testJsonFetchSaysWhatItKeptInsideTheDocument(): Unit \ Assert =
+        let unkept = Map.remove(Circuit.keptAnswer(filedSquare()), squarePublished());
+        let (outcome, disk, _, said) = fetchedOver(unkept, squareRunner, inJson(fetched(false)));
+        Assert.assertEq(expected = "kept circuits/turned/overpass.json" :: Nil, disk#wrote);
+        Assert.assertEq(expected = Nil, said);
+        match Fixture.document(outcome) {
+            case Some((true, doc)) =>
+                Assert.assertEq(expected = Some("reproduces"), Fixture.textAt("came_to" :: Nil, doc));
+                Assert.assertTrue(Option.nonEmpty(Fixture.numberAt("kept" :: "elements" :: Nil, doc)));
+                Assert.assertTrue(Fixture.textAt("said" :: "0" :: Nil, doc) |> Option.exists(String.startsWith({prefix = "turned: kept an answer of"})))
+            case _ => Assert.assertTrueWithMsg(false, "--fetch --json was not one document on stdout")
+        }
+
+    @Test
+    def testTheSurveyReadsJson(): Unit \ Assert =
+        match Survey.parse("suzuka" :: "--json" :: Nil) {
+            case Ok(request) => Assert.assertTrue(request#json)
+            case Err(_)      => Assert.assertTrue(false)
+        };
+        match Survey.parse("suzuka" :: Nil) {
+            case Ok(request) => Assert.assertTrue(not request#json)
+            case Err(_)      => Assert.assertTrue(false)
         }
 
 }
