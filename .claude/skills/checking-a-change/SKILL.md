@@ -14,6 +14,8 @@ Run every command from the repository root. Each exits 0 when it has nothing aga
 | `nix run .#check -- --json` | The viewer's checks over every published geometry; `"fail"` fails, `"warn"` is to be read |
 | `nix run .#geometry -- survey <word> --json` | One circuit's fence, with what it `came_to` and, if refused, the `refusal` |
 | `nix run .#geometry -- diff <old.geojson> <new.geojson> --json` | How far a moved geometry moved, in metres |
+| `nix run .#snapshot -- --base main <word>` | `snapshots/<word>.png` and `<word>-plan.png`: the circuit as the viewer draws it, `main`'s geometry beside it — open them and look |
+| `nix run .#geometry -- fit <word> --json` | Where a kept `fit.json` puts the zero, and each residual |
 
 Prefer `--json` where a command takes it: the document carries `said`, the sentences a person would read, beside the figures. A run that never got to answer is `{"error": ...}` on stderr.
 
@@ -31,4 +33,4 @@ Data (`circuits/`, `geometry/`) and rules (everything else but `docs/`) travel i
 - **The fence** — what `nix run .#fence` said; "no byte moved", or `diff`'s figures.
 - **Signatures** — for rules, every function whose effects changed, before and after.
 - **Judgements** — for data, the decisions added or changed, by id.
-- **Looked at** — `nix run .#viewer -- --base main` cannot be opened by an agent without a browser; say so rather than claiming a look.
+- **Looked at** — the snapshots read, and what was seen in them against the series' map: the lines where the map draws them, the arrows the way the lap runs, the pit lane joining where it should, the profile free of spikes. CI keeps them as the run's `snapshots` artifact for the reviewer.

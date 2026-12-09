@@ -38,6 +38,17 @@ jobs:
       # TypeScript fails here.
       - name: The viewer builds
         run: nix run .#viewer-build
+      # Every circuit photographed as the viewer draws it, in 3D and straight down:
+      # a page that draws no circuit fails here, and the pictures are kept with the
+      # run for the review.
+      - name: Every circuit is photographed
+        run: nix run .#snapshot -- --out snapshots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: snapshots
+          path: snapshots/
+          if-no-files-found: ignore
 
   # Data (a circuit's inputs and geometry) and rules travel in separate pull
   # requests; docs travel with either. A pull request carrying both fails here

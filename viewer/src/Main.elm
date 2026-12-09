@@ -102,11 +102,15 @@ type DragMode
 
 init : () -> Url -> Nav.Key -> ( Model, Cmd Msg )
 init _ url key =
+    let
+        ( word, camera ) =
+            opening (Maybe.withDefault "" url.fragment)
+    in
     ( { key = key
-      , opened = Maybe.withDefault "" url.fragment
+      , opened = word
       , manifest = Loading
       , shown = Nothing
-      , camera = Track3d.initCamera
+      , camera = Maybe.withDefault Track3d.initCamera camera
       , steep = 1
       , layers =
             { pitLane = True
@@ -164,9 +168,9 @@ update msg model =
             ( model, Nav.load url )
 
         UrlChanged url ->
-            case ( model.manifest, url.fragment ) of
-                ( Loaded manifest, Just word ) ->
-                    show manifest word model
+            case ( model.manifest, Maybe.map opening url.fragment ) of
+                ( Loaded manifest, Just ( word, camera ) ) ->
+                    show manifest word { model | camera = Maybe.withDefault model.camera camera }
 
                 _ ->
                     ( model, Cmd.none )
@@ -319,6 +323,24 @@ update msg model =
 
         GotStage (Err _) ->
             ( model, Cmd.none )
+
+
+{-| The fragment a link opens: the circuit's word, and after a slash how to look at it.
+`#monza/plan` opens Monza straight down, north up, as the flat map is read; the
+snapshots are taken through it (`viewer/snapshot.mjs`), so a link and a snapshot see
+the same thing.
+-}
+opening : String -> ( String, Maybe Camera )
+opening fragment =
+    case String.split "/" fragment of
+        [ word, "plan" ] ->
+            ( word, Just (Track3d.topDown Track3d.initCamera) )
+
+        word :: _ ->
+            ( word, Nothing )
+
+        [] ->
+            ( fragment, Nothing )
 
 
 show : Manifest -> String -> Model -> ( Model, Cmd Msg )

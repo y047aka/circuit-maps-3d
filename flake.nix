@@ -97,8 +97,9 @@
         # request; `viewer-build` type-checks and writes the bundle, with the circuits
         # as they stand, into `viewer/dist`. `--base <ref>` draws that ref's geometries
         # beside the working tree's; every other argument is Vite's (`--port`, `--open`).
-        mkViewerApp = name: script:
-          mkGeometryApp name [ pkgs.nodejs_26 pkgs.pnpm pkgs.elmPackages.elm ] ''
+        mkViewerApp = name: script: mkViewerAppWith name [ ] script;
+        mkViewerAppWith = name: extra: script:
+          mkGeometryApp name ([ pkgs.nodejs_26 pkgs.pnpm pkgs.elmPackages.elm ] ++ extra) ''
             base=""
             rest=()
             while [ $# -gt 0 ]; do
@@ -127,6 +128,16 @@
         viewerApp = mkViewerApp "viewer" ''pnpm start "''${rest[@]}"'';
         viewerBuildApp = mkViewerApp "viewer-build" ''pnpm run typecheck && pnpm run build "''${rest[@]}"'';
 
+        # The viewer photographed with no person at it: the build, served, and a
+        # headless Chromium taking each circuit as the page opens and straight down
+        # (`viewer/snapshot.mjs`), into `snapshots/` or `--out <dir>`. `--base <ref>`
+        # draws that ref's geometries beside, as the viewer does.
+        snapshotApp = mkViewerAppWith "snapshot" [ pkgs.chromium ] ''
+          pnpm run build >&2
+          cd ..
+          CHROMIUM=chromium node viewer/snapshot.mjs "''${rest[@]}"
+        '';
+
         # What a consumer reads: the geometries, and each circuit's spec laid
         # out flat beside them as `specs/<word>.json`.
         data = pkgs.runCommand "circuit-maps-3d-data" { } ''
@@ -152,6 +163,7 @@
           check    = { type = "app"; program = "${checkApp}/bin/check";       meta.description = "The viewer's checks (Circuit.Checks) over every published geometry, no browser; fails on a fail only ([--json] [word...])"; };
           viewer   = { type = "app"; program = "${viewerApp}/bin/viewer";     meta.description = "Vite dev server for the viewer: the working tree's circuits in 3D on 127.0.0.1:8000 ([--base <ref>] [Vite's flags])"; };
           viewer-build = { type = "app"; program = "${viewerBuildApp}/bin/viewer-build"; meta.description = "Type-check and build the viewer into viewer/dist, the circuits included ([--base <ref>])"; };
+          snapshot = { type = "app"; program = "${snapshotApp}/bin/snapshot"; meta.description = "Build the viewer and photograph every circuit, in 3D and straight down, with headless Chromium ([--base <ref>] [--out <dir>] [word...])"; };
         };
       });
 }

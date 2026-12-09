@@ -19,7 +19,7 @@ A circuit's change is **data**: `circuits/<word>/` and `geometry/<word>.geojson`
 6. **Evidence** — `nix run .#geometry -- survey <word> --fetch --json`. A refusal names its `kind` and the ways by id: read them and adjust the config (a box loosely authored is narrowed by its refusals). Then `elevation <word> --fetch` where the config names a source, then `survey <word> --write`.
 7. **The finish line's place, where nothing tags it** — author `timing_line` first by eye, lay the survey, then read points off the map image the person supplied into `circuits/<word>/fit.json` (matched places with their degrees, drawn lines by spec name, all in the image's pixels) and run `nix run .#geometry -- fit <word> --json`. Move `timing_line` to the `zero`'s `lat`/`lon`, `survey <word> --write` again, and fit again until the zero stands near nought; its residuals go in the `timing-line-place` decision. Never commit the image.
 8. **The README's table** — the one list naming every circuit by hand.
-9. **Verify** — follow the `checking-a-change` skill.
+9. **Verify** — follow the `checking-a-change` skill, and look at `nix run .#snapshot -- <word>`'s pictures beside the map: `<word>-plan.png` is drawn north up, as most maps are not — turn one in your reading, not the other.
 
 ## A newer map
 

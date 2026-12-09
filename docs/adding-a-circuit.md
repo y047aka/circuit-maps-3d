@@ -114,7 +114,7 @@ No code lists the circuits: `regenerate`, the fence and a refused word's `known 
 | `nix run .#geometry -- survey <word>` | byte fence: the published file must come back identical, run with **no** `--write` |
 | `nix run .#fence` | the byte fence over every circuit, then the property fence — a new circuit must not move another |
 
-Then look at it: `nix run .#viewer -- --base main` and open the circuit (`http://127.0.0.1:8000/#<word>`).
+Then look at it: `nix run .#viewer -- --base main` and open the circuit (`http://127.0.0.1:8000/#<word>`, or `#<word>/plan` straight down), or with no browser `nix run .#snapshot -- --base main <word>` and open `snapshots/<word>.png` and `<word>-plan.png`.
 Read the sidebar's checks, then the drawing against the series' map: the lines laid where the map draws them, the lap running the way the arrows say, the pit lane joining where it should, and the height profile free of spikes.
 A circuit already published is drawn beside its `main` geometry, so a newer survey shows what moved.
 

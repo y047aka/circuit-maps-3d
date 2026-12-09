@@ -105,7 +105,7 @@ The check that a pull request does not carry data and rules together is the `apa
 
 ### 4. Eyes for the agent, and a fit for its reading
 
-- **Snapshots**: the viewer rendered headless with a fixed camera — the plan with every line labelled, the pit lane and the height profile — as images an agent sets beside the series' circuit map.
+- **Snapshots** — **done**: the viewer rendered headless with a fixed camera — the plan with every line labelled, the pit lane and the height profile — as images an agent sets beside the series' circuit map. `nix run .#snapshot` serves the build and has Chromium's own `--screenshot` take each circuit at the page's initial camera and at `#<word>/plan`; no Playwright, so the flake carries the browser it runs. CI keeps them as an artifact of every run, the preview a pull request is reviewed by.
 - **`fit`** — **done**: a command that takes points matched between a map's drawing and the survey (`circuits/<word>/fit.json`), solves the map's placement by least squares — a similarity, from places the drawing and the ground both show — and the zero by least squares against the distances the map prints, and answers where the zero stands and each drawn line's residual. The "good to some 20 m" the decisions carry becomes a number, a reading missing by more than `--within` is refused, and the fence fits a kept `fit.json` again on every run. No circuit keeps one yet: the maps' images are not in this repository, so the points are read when a person supplies the map.
   The maps are not to be redistributed: the image stays with the person who supplied it, and only the matched points and the fit are kept.
 
@@ -128,7 +128,7 @@ The check that a pull request does not carry data and rules together is the `apa
 | 2 | Split the effects; `Publish` apart — **done** | The fence's properties held by the compiler |
 | 3 | `--json`; the Elm checks run headless — **done** | The agent reads its evidence |
 | 4 | `config.json`, `decisions.json`; the skills in the repository; data and rules apart in CI — **done** | Memory across sessions; data apart from rules |
-| 5 | Snapshots and `fit` | The last step resting on a person's eye |
+| 5 | Snapshots and `fit` — **done**, though no circuit keeps a `fit.json` until a person supplies its map | The last step resting on a person's eye |
 
 ## Decisions taken
 
