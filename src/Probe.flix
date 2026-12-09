@@ -123,7 +123,7 @@ pub mod Probe {
 
     /// Every place named, probed in turn. The first question no runner answers ends
     /// the run: the next place would be refused for the same reason.
-    def asking(request: Request): Outcome \ { Console, OpenStreetMap } =
+    pub def asking(request: Request): Outcome \ { Console, OpenStreetMap } =
         request#places
             |> Result.traverse(probePlace(request#radius))
             |> Result.map(_ -> Outcome.Done(Nil))

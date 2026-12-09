@@ -63,4 +63,26 @@ pub mod TestProbe {
             case Err(e)       => String.contains({substr = problem}, "${e}")
             case Ok(_)        => false
         }
+
+    // ------------------------------------------------------- the asking, of fixtures
+
+    /// A box OpenStreetMap holds no circuit in is said to hold none, after one question.
+    @Test
+    def testABoxHoldingNoCircuitSaysSo(): Unit \ Assert =
+        let ((outcome, asked), said) = Fixture.heard(() -> Fixture.answered(_ -> Ok("{\"elements\": []}"), () -> Probe.asking({radius = 2.0, places = "30.0,-97.6" :: Nil})));
+        Assert.assertEq(expected = 1, List.length(asked));
+        Assert.assertTrue(List.exists(String.contains({substr = "nothing tagged as a circuit"}), said));
+        match outcome {
+            case Cli.Args.Outcome.Done(_) => ()
+            case _ => Assert.assertTrueWithMsg(false, "a box holding nothing was a failure")
+        }
+
+    @Test
+    def testAQuestionNoRunnerAnswersEndsTheRun(): Unit \ Assert =
+        let ((outcome, _), _) = Fixture.heard(() -> Fixture.answered(_ -> Err("every Overpass runner failed"), () -> Probe.asking({radius = 2.0, places = "30.0,-97.6" :: "31.0,-97.6" :: Nil})));
+        match outcome {
+            case Cli.Args.Outcome.Failed(problem) => Assert.assertTrue(String.contains({substr = "every Overpass runner failed"}, problem))
+            case _ => Assert.assertTrueWithMsg(false, "a question no runner answered did not end the run")
+        }
+
 }

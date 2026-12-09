@@ -193,4 +193,56 @@ pub mod TestElevation {
             case Err(problem) => String.contains({substr = phrase}, problem)
             case Ok(_)        => false
         }
+
+    // ------------------------------------------------- the word, asking a source
+
+    /// The square, sampled from USGS 3DEP.
+    def heightedSquare(): Circuit.Circuit = {
+        relation = Some(7i64),
+        box = None,
+        pit = None,
+        bypassed = None,
+        decks = None,
+        word = "turned",
+        timedFrom = "",
+        timingLine = Some(TestSurvey.boxLine()),
+        elevation = Some(Elevation.Source.Usgs3dep),
+        file = "geometry/turned.geojson",
+        survey = "A square"
+    }
+
+    /// Ground rising a metre to the east every thousandth of a degree.
+    def plane(at: Place): Float64 = 100.0 + (at#lon + 97.6) * 1000.0
+
+    /// The word run over a disk and sources of fixtures: what it came to, the disk after,
+    /// and the sources asked.
+    def sampledOver(files: Map[String, String], fetch: Bool): (Cli.Args.Outcome, Fixture.Disk, List[Elevation.Source]) =
+        let ((outcome, disk), sources) = Fixture.sampled(plane, () -> Fixture.onDisk(files, () -> Elevation.asking({circuit = heightedSquare(), fetch = fetch})));
+        (outcome, disk, sources)
+
+    /// `--fetch` asks the circuit's own source and keeps the heights beside the answer,
+    /// writing nothing else.
+    @Test
+    def testFetchAsksTheCircuitsSourceAndKeepsTheHeights(): Unit \ Assert =
+        let (outcome, disk, sources) = sampledOver(TestSurvey.squareKept(), true);
+        Assert.assertTrue(sources == Elevation.Source.Usgs3dep :: Nil);
+        Assert.assertEq(expected = "kept circuits/turned/elevation.json" :: Nil, disk#wrote);
+        match outcome {
+            case Cli.Args.Outcome.Done(lines) => Assert.assertTrue(List.exists(String.contains({substr = "heights from ${Elevation.datasetOf(Elevation.Source.Usgs3dep)#name}"}), lines))
+            case _ => Assert.assertTrueWithMsg(false, "--fetch did not keep the heights")
+        }
+
+    /// Without `--fetch` the kept heights are read, no source is asked and nothing is
+    /// written.
+    @Test
+    def testWithoutFetchTheKeptHeightsAreReadAndNothingIsAsked(): Unit \ Assert =
+        let (_, fetchedDisk, _) = sampledOver(TestSurvey.squareKept(), true);
+        let (outcome, disk, sources) = sampledOver(fetchedDisk#files, false);
+        Assert.assertTrue(List.isEmpty(sources));
+        Assert.assertEq(expected = Nil, disk#wrote);
+        match outcome {
+            case Cli.Args.Outcome.Done(lines) => Assert.assertTrue(List.exists(String.contains({substr = "lowest"}), lines))
+            case _ => Assert.assertTrueWithMsg(false, "the kept heights did not cover the square")
+        }
+
 }

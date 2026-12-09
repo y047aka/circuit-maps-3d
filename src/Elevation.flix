@@ -353,7 +353,7 @@ pub mod Elevation {
     /// The kept answer surveyed, then its places asked of the source and kept, or the
     /// kept samples laid against the survey. Samples that no longer cover the survey are
     /// the answer a run without `--fetch` is asked for, said at 1.
-    def asking(asked: Request): Outcome \ { Store.Reading, Store.Keeping, Heights } =
+    pub def asking(asked: Request): Outcome \ { Store.Reading, Store.Keeping, Heights } =
         let circuit = asked#circuit;
         match keptInputs(circuit) {
             case Err(problem) => Outcome.Failed("${circuit#word}: ${problem}")

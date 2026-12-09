@@ -242,7 +242,7 @@ pub mod Regenerate {
     /// failure where the run itself did not happen. Each mode is a function typed with
     /// what it reaches, and the fence's own, `reproduced`, reaches nothing but a reading
     /// of the disk.
-    def check(mode: Mode, circuit: Circuit): Result[String, Verdict] \ { Store.Reading, Store.Keeping, Store.Publishing, OpenStreetMap, Console } =
+    pub def check(mode: Mode, circuit: Circuit): Result[String, Verdict] \ { Store.Reading, Store.Keeping, Store.Publishing, OpenStreetMap, Console } =
         match mode {
             case Mode.Compare => reproduced(circuit)
             case Mode.Write   => relaid(circuit)

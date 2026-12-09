@@ -979,4 +979,66 @@ pub mod TestSurvey {
             case _ => Assert.assertTrueWithMsg(false, "an answer of nothing was laid down")
         }
 
+
+    // ----------------------------------------------------- the word, asking a runner
+
+    /// A runner that answers the square's survey with the square, and refuses anything
+    /// else it is asked.
+    pub def squareRunner(question: String): Result[String, String] =
+        if (question == Overpass.Query.survey(7i64)) Ok(square(7)) else Err("asked something else: ${question}")
+
+    def fetched(write: Bool): Survey.Request =
+        {circuit = filedSquare(), answer = Circuit.keptAnswer(filedSquare()), named = false, fetch = true, write = write}
+
+    /// `--fetch` run as `Main` runs it, over a disk and a runner of fixtures: what it came
+    /// to, the disk after, what it asked and what it said.
+    def fetchedOver(files: Map[String, String], runner: String -> Result[String, String], request: Survey.Request): (Outcome, Fixture.Disk, List[String], List[String]) =
+        let (((outcome, disk), asked), said) = Fixture.heard(() -> Fixture.answered(runner, () -> Fixture.onDisk(files, () -> Survey.asking(request))));
+        (outcome, disk, asked, said)
+
+    /// `--fetch` without `--write` keeps the answer the runner gave and compares what it
+    /// draws with what is published; it publishes nothing.
+    @Test
+    def testFetchKeepsTheAnswerAndPublishesNothing(): Unit \ Assert =
+        let unkept = Map.remove(Circuit.keptAnswer(filedSquare()), squarePublished());
+        let (outcome, disk, asked, said) = fetchedOver(unkept, squareRunner, fetched(false));
+        Assert.assertEq(expected = Overpass.Query.survey(7i64) :: Nil, asked);
+        Assert.assertEq(expected = "kept circuits/turned/overpass.json" :: Nil, disk#wrote);
+        Assert.assertTrue(List.exists(String.startsWith({prefix = "turned: kept an answer of"}), said));
+        match outcome {
+            case Outcome.Done(lines) => Assert.assertEq(expected = "turned: reproduces the kept geometry, every point and metre of it" :: Nil, lines)
+            case _ => Assert.assertTrueWithMsg(false, "the fresh answer did not reproduce the published square")
+        }
+
+    /// `--fetch --write` keeps the answer first, and then publishes what it draws.
+    @Test
+    def testFetchAndWriteKeepsTheAnswerThenPublishes(): Unit \ Assert =
+        let specOnly = Fixture.files((Circuit.specOf(filedSquare()), squareSpec()) :: Nil);
+        let (outcome, disk, _, _) = fetchedOver(specOnly, squareRunner, fetched(true));
+        Assert.assertEq(expected = "kept circuits/turned/overpass.json" :: "published geometry/turned.geojson" :: Nil, disk#wrote);
+        Assert.assertEq(expected = Map.get("geometry/turned.geojson", squarePublished()), Map.get("geometry/turned.geojson", disk#files));
+        match outcome {
+            case Outcome.Done(_) => ()
+            case _ => Assert.assertTrueWithMsg(false, "--fetch --write did not lay the square down")
+        }
+
+    /// An answer that surveys nothing is evidence nobody can re-run, and is not kept.
+    @Test
+    def testAFetchedAnswerThatSurveysNothingIsNotKept(): Unit \ Assert =
+        let (outcome, disk, _, _) = fetchedOver(squareKept(), _ -> Ok(answer(Nil)), fetched(true));
+        Assert.assertEq(expected = Nil, disk#wrote);
+        match outcome {
+            case Outcome.Failed(problem) => Assert.assertTrue(String.contains({substr = "the answer surveys nothing"}, problem))
+            case _ => Assert.assertTrueWithMsg(false, "an answer of nothing was kept")
+        }
+
+    @Test
+    def testARunnerThatAnswersNothingKeepsNothing(): Unit \ Assert =
+        let (outcome, disk, _, _) = fetchedOver(squareKept(), _ -> Err("every Overpass runner failed"), fetched(true));
+        Assert.assertEq(expected = Nil, disk#wrote);
+        match outcome {
+            case Outcome.Failed(problem) => Assert.assertTrue(String.contains({substr = "every Overpass runner failed"}, problem))
+            case _ => Assert.assertTrueWithMsg(false, "a run no runner answered did not fail")
+        }
+
 }

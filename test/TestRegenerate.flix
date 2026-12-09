@@ -321,4 +321,24 @@ pub mod TestRegenerate {
         Assert.assertTrue(Result.isErr(verdict));
         Assert.assertEq(expected = Nil, wrote)
 
+
+    // ------------------------------------------------------- a freeze, asking a runner
+
+    /// `--freeze` asks the runner, keeps its answer, and publishes what it draws.
+    @Test
+    def testAFreezeKeepsTheAnswerThenPublishes(): Unit \ Assert =
+        let specOnly = Fixture.files((Circuit.specOf(TestSurvey.filedSquare()), TestSurvey.squareSpec()) :: Nil);
+        let (((verdict, disk), asked), _) = Fixture.heard(() -> Fixture.answered(TestSurvey.squareRunner, () -> Fixture.onDisk(specOnly, () -> Regenerate.check(Mode.Freeze, TestSurvey.filedSquare()))));
+        Assert.assertTrue(verdict == Ok(Regenerate.Verdict.Rewritten));
+        Assert.assertEq(expected = 1, List.length(asked));
+        Assert.assertEq(expected = "kept circuits/turned/overpass.json" :: "published geometry/turned.geojson" :: Nil, disk#wrote)
+
+    /// A run without `--freeze` asks no runner, whatever a runner would answer.
+    @Test
+    def testTheFenceAsksNoRunner(): Unit \ Assert =
+        let (((verdict, disk), asked), _) = Fixture.heard(() -> Fixture.answered(TestSurvey.squareRunner, () -> Fixture.onDisk(TestSurvey.squarePublished(), () -> Regenerate.check(Mode.Compare, TestSurvey.filedSquare()))));
+        Assert.assertTrue(verdict == Ok(Regenerate.Verdict.Reproduced));
+        Assert.assertEq(expected = Nil, asked);
+        Assert.assertEq(expected = Nil, disk#wrote)
+
 }

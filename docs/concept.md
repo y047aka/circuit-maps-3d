@@ -70,6 +70,7 @@ The fence's own question — `Survey.reproduces` and `Regenerate.reproduced` —
 
 The split moved no byte: every command answered as before, word for word and with the same exit code, over every circuit, a drifted file and the failures tried; `--write` re-laid identical bytes.
 A command's tests now hand it handlers in place of the real ones (`test/Fixture.flix`): a disk of fixtures that records every write by its kind, and a console that keeps what was said. The fence's ways through `survey` and `regenerate` are run over it — reproducing what `--write` laid, saying a moved geometry is drift, a circuit never surveyed, bytes with no answer behind them — and each test holds that the fence wrote nothing; `--write` is held to publishing the one geometry and nothing else.
+The ways that ask a network are run the same way, under an OpenStreetMap and height sources that answer as the test says: `--fetch` keeps the answer before anything is laid and keeps nothing a survey cannot read, `--freeze` keeps then publishes, `elevation --fetch` asks the circuit's own source and keeps only its heights, the probe says a box holds no circuit — and a run without those flags asks nothing.
 
 Flix's `eff-lock` and `eff-check` lock and check the effect signatures of the Flix packages a project depends on; this project depends on none, only on Maven's jars, so they hold nothing here yet.
 

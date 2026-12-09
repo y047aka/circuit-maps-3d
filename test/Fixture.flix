@@ -1,5 +1,6 @@
-/// Handlers for the tests: a disk of fixtures in place of the filesystem, and a console
-/// that keeps what was said. A command's way through is run under them as `Main` runs it
+/// Handlers for the tests: a disk of fixtures in place of the filesystem, a console that
+/// keeps what was said, and an OpenStreetMap and height sources that answer as a test
+/// says they do. A command's way through is run under them as `Main` runs it
 /// under the real ones, so a test can hand it the files it reads and read back what it
 /// wrote and said, with nothing on disk and no network.
 ///
@@ -9,6 +10,10 @@
 /// so a test can say not only what a run wrote but that it wrote nothing else.
 pub mod Fixture {
 
+    use Elevation.Heights
+    use Elevation.Sample
+    use Elevation.Source
+    use Geodesy.Place
     use Overpass.OpenStreetMap
     use Store.Drawing
     use Store.Keeping
@@ -93,6 +98,38 @@ pub mod Fixture {
         } with handler OpenStreetMap {
             def answer(_, k) = k(Err("no runner answers in a test"))
         }
+
+    /// `f` run with an OpenStreetMap that answers each question with `answering`'s
+    /// answer: what it came to, and every question asked, in order.
+    pub def answered(answering: String -> Result[String, String], f: Unit -> a \ ef): (a, List[String]) \ ef - OpenStreetMap = region rc {
+        let asked = Ref.fresh(rc, (Nil: List[String]));
+        let result =
+            run {
+                f()
+            } with handler OpenStreetMap {
+                def answer(question, k) = {
+                    Ref.put(question :: Ref.get(asked), asked);
+                    k(answering(question))
+                }
+            };
+        (result, List.reverse(Ref.get(asked)))
+    }
+
+    /// `f` run with height sources that answer every place with `height`'s metres, read
+    /// at a metre: what it came to, and the source each asking was made of, in order.
+    pub def sampled(height: Place -> Float64, f: Unit -> a \ ef): (a, List[Source]) \ ef - Heights = region rc {
+        let asked = Ref.fresh(rc, (Nil: List[Source]));
+        let result =
+            run {
+                f()
+            } with handler Heights {
+                def sample(source, places, k) = {
+                    Ref.put(source :: Ref.get(asked), asked);
+                    k(Ok(List.map(at -> ({place = at, metres = height(at), resolution = 1.0}: Sample), places)))
+                }
+            };
+        (result, List.reverse(Ref.get(asked)))
+    }
 
     /// A disk's files from pairs of a path and its text.
     pub def files(pairs: List[(String, String)]): Map[String, String] =
