@@ -95,7 +95,7 @@ A class-data archive (`-XX:+AutoCreateSharedArchive`) took some 0.1 s more off a
 Code owners only bind once `main` requires them, which is a setting of the repository and not a file: a ruleset on `main` requiring a pull request, the `test` check, and a code owner's review, with the repository's admins allowed to bypass it through a pull request.
 With one maintainer, the owner cannot approve a pull request opened under their own account, an agent's included: a change to the rules is then merged only by bypassing the ruleset, deliberately and on the record, while a change to data alone needs no owner's review at all. That is the distinction the principles ask for.
 
-The check that a pull request does not carry data and rules together waits for phase 4: until the lists in `test/` that name every circuit are read off the directories, adding a circuit touches both.
+The check that a pull request does not carry data and rules together is the `apart` job (`.github/apart.mjs`): it names every changed file data (`circuits/`, `geometry/`), docs (`docs/`, the root's Markdown, `.claude/`) or rules, and fails on data beside rules. Since phase 4 no code names a circuit, so adding one touches data alone. Whether `main` requires the job is the ruleset's setting, as the `test` check is; a pull request that must carry both is merged by the bypass.
 
 ### 3. Output an agent reads
 

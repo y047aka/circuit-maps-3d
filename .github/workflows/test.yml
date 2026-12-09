@@ -38,3 +38,17 @@ jobs:
       # TypeScript fails here.
       - name: The viewer builds
         run: nix run .#viewer-build
+
+  # Data (a circuit's inputs and geometry) and rules travel in separate pull
+  # requests; docs travel with either. A pull request carrying both fails here
+  # and is merged only by the owner bypassing the ruleset.
+  apart:
+    if: github.event_name == 'pull_request'
+    timeout-minutes: 5
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Data and rules travel apart
+        run: node .github/apart.mjs "origin/${{ github.base_ref }}"

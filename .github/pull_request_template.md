@@ -1,6 +1,6 @@
 ## What changes
 
-<!-- One of: data (a circuit's inputs and geometry), rules (the pipeline, its checks, how they are built and run), docs. Data and rules travel in separate pull requests. -->
+<!-- One of: data (a circuit's inputs and geometry), rules (the pipeline, its checks, how they are built and run), docs. Data and rules travel in separate pull requests: CI's `apart` job fails one carrying both. -->
 
 ## The fence
 

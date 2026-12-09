@@ -29,6 +29,7 @@ Each circuit's inputs — the spec the geometry was laid from, and the evidence 
 | `src/`, `test/` | The pipeline, a Flix project (`flix.toml`). |
 | `viewer/` | The viewer: an Elm SPA, bundled by Vite, that draws every circuit in 3D for review (below). The only npm project: it owns `package.json` and `pnpm-lock.yaml`. |
 | `docs/adding-a-circuit.md` | The steps of adding a circuit, or taking a newer map for one. |
+| `.github/apart.mjs` | The check that a pull request carries data (`circuits/`, `geometry/`) or rules, not both; CI's `apart` job. |
 | `docs/concept.md` | Where the project is going: agents doing the survey, the fence checking it, people approving it. |
 
 ## Using the data
