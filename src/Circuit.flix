@@ -469,6 +469,10 @@ pub mod Circuit {
     pub def configOfWord(word: String): String =
         "${inputDir()}/${word}/${configName()}"
 
+    /// A circuit's judgements, beside its config.
+    pub def decisionsOfWord(word: String): String =
+        "${inputDir()}/${word}/${decisionsName()}"
+
     /// The name a circuit's config is authored under in its own directory.
     pub def configName(): String =
         "config.json"

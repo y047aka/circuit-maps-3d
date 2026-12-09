@@ -112,7 +112,7 @@ The check that a pull request does not carry data and rules together waits for p
 ### 5. Inputs and judgements as data
 
 - **`circuits/<word>/config.json`** — **done**: the circuit records once authored in `src/Circuit.flix` are data that `Circuit.configOf` reads and refuses, and a directory holding one is a circuit. Adding a circuit touches no code, which is what lets data and rules travel in separate pull requests; the commands walk the directories in the order of their words, a word no directory answers is a run's failure naming the words that do, and the tests read fixtures of their own rather than the kept circuits. The README's table is the one list left by hand.
-- **`circuits/<word>/decisions.json`**: every judgement, what it rests on, its residuals and what it was checked against — the prose now in config comments and in the README. An unsettled question is kept `open` with the evidence that would settle it: Suzuka's Sector 3 is the first.
+- **`circuits/<word>/decisions.json`** — **done**: every judgement, what it rests on, its residuals and what it was checked against — the prose the config comments held. An unsettled question is kept `open` with the evidence that would settle it: Suzuka's Sector 3 is the first. `Decisions` reads them and the fence refuses a config figure no decision is about; what a judgement says stays a person's to read.
 
 ### 6. Skills, hooks and review
 

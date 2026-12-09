@@ -138,8 +138,16 @@ pub mod Regenerate {
     /// it comes. A circuit the run could not ask, survey or write ends the walk; a
     /// drawing that moved is a verdict and not a failure, so the circuits beside it
     /// are walked.
+    ///
+    /// Before any is walked, every circuit's decisions are read (`Decisions.judged`): a
+    /// figure no judgement answers for fails the run, and each question still open is
+    /// said on stderr, as the warning is — it changes no verdict.
     def asking(asked: Request): Outcome \ { Store.Reading, Store.Keeping, Store.Publishing, OpenStreetMap, Console } =
-        match warnUnlisted() {
+        let heard = forM(
+            unlisted <- warnUnlisted();
+            open     <- asked#circuits |> Result.traverse(circuit -> Decisions.judged(circuit) |> Result.map(Decisions.openLines(circuit#word)))
+        ) yield unlisted ::: List.flatten(open);
+        match heard {
             case Err(problem) => Outcome.Failed(problem)
             case Ok(lines) =>
                 foreach (line <- lines)

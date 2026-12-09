@@ -56,6 +56,7 @@ The config holds figures only. *How the relation is actually tagged*, and where 
 
 **The judgements — `circuits/<word>/decisions.json`.** Every figure above that is a reading rather than a fact has a decision whose `about` names its key: what was judged (`judgement`), what it `rests_on`, what it was `checked_against`, the `residuals_m` of that check and the `good_to_m` it leaves the figure, and whether the check is `independent_of_openstreetmap`.
 A question that is not settled is kept `"status": "open"` with what `would_settle_it` — Suzuka's `sector-3-end` is the shape.
+`regenerate` refuses a circuit whose `box`, `pit`, `bypassed`, `decks`, `timing_line` or, beside a relation, `timed_from` no decision is about (`Decisions.wanted`), and says every open question on each run.
 
 **The finish line's place.** The map gives every distance from its finish line and none of its degrees.
 Check a tagged line against the map's Start Line Offset: the relation's `start` node should stand that far after `finish` (Barcelona 127 m against 128, COTA 296.6 against 297).

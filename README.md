@@ -92,6 +92,7 @@ What the pipeline writes is a published file, not a build artifact: it is commit
 A consumer's tests cannot hold a survey: the pipeline stretches whatever degrees it gets to the published lap length, so a point moved 20 m passes every test laid on the drawing.
 `nix run .#geometry -- survey <word>` holds it instead, re-running the pipeline over the kept Overpass answer and failing unless it reproduces the published bytes exactly; `regenerate` does the same over every circuit, comparing every fenced property exactly and exempting `surveyed_at` alone.
 CI runs both for every circuit and never passes `--write`: a fence that rewrites what it fences passes by construction.
+`regenerate` reads every circuit's `decisions.json` before it walks them (`Decisions.judged`): a decisions file that does not read, or a config figure no decision is about, fails the run, and each question still open is said on stderr with what would settle it.
 
 The fence's property list is the writer's own (`Geometry.Write.claims`) less that one exemption; `TestRegenerate` holds both directions — every claim the writer lays is fenced or exempt, and every fenced name is a claim the writer lays.
 
