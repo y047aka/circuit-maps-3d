@@ -116,7 +116,7 @@ The check that a pull request does not carry data and rules together is the `apa
 
 ### 6. Skills, hooks and review
 
-- The skills move into the repository (`.claude/skills/`), changed in the same commit as the commands they describe, and one with `docs/adding-a-circuit.md`.
+- The skills move into the repository (`.claude/skills/`), changed in the same commit as the commands they describe, and one with `docs/adding-a-circuit.md` — **done**: `adding-a-circuit` walks that document, and `checking-a-change` runs the tests, the fence and the checks and fills the pull request template.
 - A hook refuses an edit to `geometry/*.geojson` other than through `survey --write`.
 - An agent's change arrives as a pull request carrying the viewer's preview against `main`, `diff`'s figures and the judgements it made; the person reviews there, and the agent answers the review.
 
@@ -127,7 +127,7 @@ The check that a pull request does not carry data and rules together is the `apa
 | 1 | Measure the CLI's start; keep the built jar. Code owners and branch protection — **done**, but for the ruleset, which is a setting | Small, and everything after rests on it |
 | 2 | Split the effects; `Publish` apart — **done** | The fence's properties held by the compiler |
 | 3 | `--json`; the Elm checks run headless — **done** | The agent reads its evidence |
-| 4 | `config.json`, `decisions.json`; the skills in the repository | Memory across sessions; data apart from rules |
+| 4 | `config.json`, `decisions.json`; the skills in the repository; data and rules apart in CI — **done** | Memory across sessions; data apart from rules |
 | 5 | Snapshots and `fit` | The last step resting on a person's eye |
 
 ## Decisions taken

@@ -13,4 +13,6 @@
 /flix.toml                       @y047aka
 /packages.lock                   @y047aka
 /viewer/src/Circuit/Checks.elm   @y047aka
+# What an agent is told to do here travels as docs, but is the owner's to approve.
+/.claude/                        @y047aka
 

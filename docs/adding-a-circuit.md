@@ -2,6 +2,7 @@
 
 A circuit is one word and two published files read by that word: its spec and its geometry.
 `README.md` says *why* each part is what it is; this says *what to run, in what order, and what catches you when you skip a step*.
+An agent walks it through the `adding-a-circuit` skill (`.claude/skills/`), which changes with this document in the same commit.
 
 The word is snake_case, and is the word consumers ask for the circuit by (elm-motorsport-analysis uses the stem its round ids share: `fuji_6h` → `fuji`).
 It names the circuit's input directory, `circuits/<word>/`, and the published geometry, `geometry/<word>.geojson`.
