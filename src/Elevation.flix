@@ -56,6 +56,22 @@ pub mod Elevation {
     pub def sources(): List[Source] =
         Source.Usgs3dep :: Source.IgnLidarHd :: Source.IcgcMet2 :: Source.LombardiaDtm5 :: Source.GsiDem :: Source.WalloniaMnt :: Source.EmiliaRomagnaDtm :: Source.PmspLidar2017 :: Nil
 
+    /// The name a circuit's `config.json` gives a source by, under `elevation`.
+    pub def nameOf(source: Source): String = match source {
+        case Source.Usgs3dep         => "usgs-3dep"
+        case Source.IgnLidarHd       => "ign-lidar-hd"
+        case Source.IcgcMet2         => "icgc-met2"
+        case Source.LombardiaDtm5    => "lombardia-dtm5"
+        case Source.GsiDem           => "gsi-dem"
+        case Source.WalloniaMnt      => "wallonia-mnt"
+        case Source.EmiliaRomagnaDtm => "emilia-romagna-dtm"
+        case Source.PmspLidar2017    => "pmsp-lidar-2017"
+    }
+
+    /// The source a config names, if any source is named so.
+    pub def sourceNamed(name: String): Option[Source] =
+        List.find(source -> nameOf(source) == name, sources())
+
     /// The source a kept dataset was sampled from, known by its service.
     pub def sourceOf(dataset: Dataset): Option[Source] =
         List.find(source -> datasetOf(source)#service == dataset#service, sources())
@@ -328,14 +344,17 @@ pub mod Elevation {
     def isHelp(setting: Setting): Bool =
         setting == Setting.Help
 
-    def completed(scanned: Cli.Args.Scanned[Setting]): Result[ArgsError, Request] =
+    /// The word and the flag as given: which circuit the word answers to is a reading of
+    /// the circuits' configs, and is the run's (`resolved`).
+    pub type alias Named = {
+        word  = String,
+        fetch = Bool
+    }
+
+    def completed(scanned: Cli.Args.Scanned[Setting]): Result[ArgsError, Named] =
         match scanned#words {
-            case Nil => Err(ArgsError.ParseErrors("elevation reads one circuit." :: Nil))
-            case one :: _ =>
-                match Circuit.byWord(one) {
-                    case None          => Err(ArgsError.ParseErrors(Circuit.unknown(one) :: Nil))
-                    case Some(circuit) => Ok({circuit = circuit, fetch = List.memberOf(Setting.Fetch, scanned#options)})
-                }
+            case Nil      => Err(ArgsError.ParseErrors("elevation reads one circuit." :: Nil))
+            case one :: _ => Ok({word = one, fetch = List.memberOf(Setting.Fetch, scanned#options)})
         }
 
     pub def usage(): String =
@@ -345,10 +364,17 @@ pub mod Elevation {
         )
 
     pub def exitCode(args: List[String]): Int32 \ { Store.Reading, Store.Keeping, Heights, Console } =
-        Cli.Args.comeTo(arguments(args), asking)
+        Cli.Args.comeTo(arguments(args), resolved)
 
-    pub def arguments(args: List[String]): Cli.Args.Parsed[Request] =
+    pub def arguments(args: List[String]): Cli.Args.Parsed[Named] =
         Cli.Args.prepare(optionDescrs(), usage(), isHelp, completed, args)
+
+    /// The word read as the circuit its config configures, and asked.
+    def resolved(named: Named): Outcome \ { Store.Reading, Store.Keeping, Heights } =
+        match Circuit.byWord(named#word) {
+            case Err(problem)  => Outcome.Failed(problem)
+            case Ok(circuit)   => asking({circuit = circuit, fetch = named#fetch})
+        }
 
     /// The kept answer surveyed, then its places asked of the source and kept, or the
     /// kept samples laid against the survey. Samples that no longer cover the survey are

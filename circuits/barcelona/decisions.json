@@ -1,0 +1,47 @@
+{
+  "decisions": [
+    {
+      "id": "relation-without-chicane",
+      "about": "relation",
+      "status": "settled",
+      "judgement": "The layout surveyed is the one the WEC races: relation 284540, which names itself \"Grand Prix Circuit Without Chicane\", the lap the 2023 chicane grew out of and the one kept for the racing series the chicane was not built for. The chicane relation 2049529 stands beside it in OpenStreetMap and is the one surveyed until the WEC round came; the two share little more than four ways, so the two drawings differ wherever a mapper split them apart, and the diff measures how far.",
+      "rests_on": [
+        "relation 284540's name",
+        "the WEC's use of the layout without the chicane"
+      ]
+    },
+    {
+      "id": "timed-from-finish",
+      "about": "timed_from",
+      "status": "settled",
+      "judgement": "The relation tags start and finish as two nodes carrying raceway=start and raceway=finish; the lap is timed across finish.",
+      "rests_on": [
+        "relation 284540's start and finish nodes",
+        "the series' 2026 circuit map's Start Line Offset"
+      ],
+      "checked_against": [
+        "the two nodes stand 127 m apart along the lap, against the 128 m the map prints"
+      ],
+      "residuals_m": [
+        -1.0
+      ]
+    },
+    {
+      "id": "timing-line-place",
+      "about": "timing_line",
+      "status": "settled",
+      "judgement": "The circuit publishes no distance for the line, so the place authored is the start_finish marker of the tobi/track-atlas dataset: a point that dataset placed on OpenStreetMap's own centreline, not a measurement of its own. The finish node stands about 15 m from it, within the 25 m allowed.",
+      "rests_on": [
+        "the tobi/track-atlas dataset's start_finish marker"
+      ],
+      "checked_against": [
+        "the finish node stands about 15 m from the marker"
+      ],
+      "residuals_m": [
+        15.0
+      ],
+      "good_to_m": 25,
+      "independent_of_openstreetmap": false
+    }
+  ]
+}

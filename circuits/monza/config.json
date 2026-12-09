@@ -1,0 +1,10 @@
+{
+  "survey": "The Autodromo Nazionale di Monza",
+  "relation": 284565,
+  "timing_line": {
+    "lat": 45.616101,
+    "lon": 9.280768,
+    "within_m": 25
+  },
+  "elevation": "lombardia-dtm5"
+}

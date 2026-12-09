@@ -1,0 +1,18 @@
+{
+  "survey": "The Fuji Speedway",
+  "box": {
+    "south": 35.3397,
+    "west": 138.8927,
+    "north": 35.3997,
+    "east": 138.9527
+  },
+  "pit": [
+    148621414
+  ],
+  "timing_line": {
+    "lat": 35.371955,
+    "lon": 138.926737,
+    "within_m": 25
+  },
+  "elevation": "gsi-dem"
+}

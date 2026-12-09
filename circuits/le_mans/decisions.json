@@ -1,0 +1,13 @@
+{
+  "decisions": [
+    {
+      "id": "timed-from-start-finish",
+      "about": "timed_from",
+      "status": "settled",
+      "judgement": "The relation tags one node start-finish, which is where the organiser measures from and so where the lap's zero stands.",
+      "rests_on": [
+        "relation 2126739's members: one node under the role start-finish"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "survey": "The Circuit de Spa-Francorchamps",
+  "relation": 284560,
+  "timing_line": {
+    "lat": 50.4431125,
+    "lon": 5.9660150,
+    "within_m": 10
+  },
+  "elevation": "wallonia-mnt"
+}

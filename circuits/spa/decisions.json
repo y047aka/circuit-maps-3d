@@ -1,0 +1,39 @@
+{
+  "decisions": [
+    {
+      "id": "no-timed-role",
+      "about": "timed_from",
+      "status": "settled",
+      "judgement": "The relation lists its 30 lap ways under no role, names one way pit_lane and tags one node start; no role names the finish line, so the lap is turned at the authored place.",
+      "rests_on": [
+        "relation 284560's members"
+      ]
+    },
+    {
+      "id": "timing-line-place",
+      "about": "timing_line",
+      "status": "settled",
+      "judgement": "The place is the map's finish line, which no source gives in degrees. The map puts its Start Line 122 m after the finish line, and a node stands 123.9 m behind the relation's start node along the lap, the agreement Barcelona (127 against 128) and COTA (296.6 against 297) show between their two tagged nodes; so start is the map's Start Line, and the zero is the survey's point 122 m before it, to within the quarter metre the lap is thinned to. The place is taken off OpenStreetMap's own start node, so it checks the survey against nothing but itself: a start node moved in OpenStreetMap moves the zero with it on the next --fetch, and only the map's drawing could say which was right.",
+      "rests_on": [
+        "relation 284560's start node",
+        "the series' 2026 circuit map's Start Line Offset"
+      ],
+      "checked_against": [
+        "a node stands 123.9 m behind start, against the 122 m the map prints"
+      ],
+      "residuals_m": [
+        1.9
+      ],
+      "independent_of_openstreetmap": false
+    },
+    {
+      "id": "heights",
+      "about": "elevation",
+      "status": "settled",
+      "judgement": "Its heights are the SPW's LiDAR model of Wallonia at 0.5 m.",
+      "rests_on": [
+        "the SPW's coverage of Wallonia"
+      ]
+    }
+  ]
+}

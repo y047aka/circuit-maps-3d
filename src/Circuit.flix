@@ -1,12 +1,14 @@
 /// The circuits this project writes, and the figures every drawing is laid from.
 ///
-/// A circuit's config is authored once, here: the relation surveyed — or, where
-/// OpenStreetMap holds no relation, the box whose raceway ways are chained by standing
-/// at the authored line — and where the circuit puts its own timing line.
+/// A circuit's config is data, `circuits/<word>/config.json`, read and refused here: the
+/// relation surveyed — or, where OpenStreetMap holds no relation, the box whose raceway
+/// ways are chained by standing at the authored line — and where the circuit puts its own
+/// timing line. What each of those rests on is its `decisions.json`'s to say, beside it.
+/// Adding a circuit is adding its directory: no code names a circuit.
 /// The length the lap is stretched to and the stretches it is timed in are the circuit
 /// map's, read from the spec in the circuit's own directory (`specOf`) as `Figures`.
 /// The directory named by the circuit's word keeps everything the survey reads — the
-/// spec, the kept Overpass answer and the sampled heights — and no code. The byte fence — `nix run .#geometry -- survey <word>`
+/// config, its judgements, the spec, the kept Overpass answer and the sampled heights. The byte fence — `nix run .#geometry -- survey <word>`
 /// — lays them against the bytes this repository publishes.
 ///
 /// The steps a circuit joins by are `docs/adding-a-circuit.md`'s to say.
@@ -132,255 +134,204 @@ pub mod Circuit {
     /// shorter course silently inflated to the published figure.
     pub def lengthTolerance(): Float64 = 0.02
 
-    /// Le Mans. The relation tags one node `start-finish`, which is where the organiser
-    /// measures from and so where the lap's zero stands.
-    def leMans(): Circuit = {
-        relation = Some(2126739i64),
-        box      = None,
-        pit      = None,
-        bypassed = None,
-        decks    = None,
-        word     = "le_mans",
-        timedFrom = "start-finish",
-        timingLine = None,
-        elevation = Some(Elevation.Source.IgnLidarHd),
-        file     = "geometry/le_mans.geojson",
-        survey   = "The Circuit de la Sarthe"
-    }
+    // ------------------------------------------------------- the circuits there are
 
-    /// The Circuit of the Americas. The relation tags two nodes 297 m apart along the lap —
-    /// the series' 2026 map gives the start line the same offset — and `finish` is the one
-    /// the lap is timed across; the circuit's own sector map puts that line at the place
-    /// below.
-    def cota(): Circuit = {
-        relation = Some(6537729i64),
-        box      = None,
-        pit      = None,
-        bypassed = None,
-        decks    = None,
-        word     = "cota",
-        timedFrom = "finish",
-        timingLine = Some({place = {lon = -97.6422583, lat = 30.1335278}, within = Some(10.0)}),
-        elevation = Some(Elevation.Source.Usgs3dep),
-        file   = "geometry/cota.geojson",
-        survey = "The Circuit of the Americas"
-    }
+    /// The circuits there are: every directory under `inputDir` holding a `config.json`,
+    /// in the order their words sort. Adding a circuit is adding its directory; no list
+    /// in the code names them. A config that will not read fails the whole walk rather
+    /// than leaving its circuit out of it.
+    pub def circuits(): Result[String, List[Circuit]] \ Store.Reading =
+        words() |> Result.flatMap(Result.traverse(configured))
 
-    /// The Circuit de Barcelona-Catalunya, in the layout the WEC races here: the
-    /// relation `284540` names itself "Grand Prix Circuit Without Chicane", the lap
-    /// the 2023 chicane grew out of and the one kept for racing series the chicane
-    /// was built for F1 alone. The chicane relation `2049529` stands beside it in
-    /// OpenStreetMap and is the one this app surveyed until the WEC round came; the
-    /// two share little more than four ways, so the two drawings differ wherever a
-    /// mapper split them apart and the diff measures how far.
-    ///
-    /// The relation tags `start` and `finish` as two nodes carrying
-    /// `raceway=start`/`raceway=finish`; the lap is timed across `finish`. The
-    /// circuit publishes no distance for the line, so the place authored is the
-    /// `start_finish` marker of the tobi/track-atlas dataset — a point that dataset
-    /// placed on OpenStreetMap's own centreline, not a measurement of its own. The node
-    /// stands about 15 m from it, within the 25 m allowed.
-    def barcelona(): Circuit = {
-        relation = Some(284540i64),
-        box      = None,
-        pit      = None,
-        bypassed = None,
-        decks    = None,
-        word     = "barcelona",
-        timedFrom = "finish",
-        timingLine = Some({place = {lon = 2.262122, lat = 41.571101}, within = Some(25.0)}),
-        elevation = Some(Elevation.Source.IcgcMet2),
-        file   = "geometry/barcelona.geojson",
-        survey = "The Circuit de Barcelona-Catalunya"
-    }
+    /// The words a circuit is configured under, sorted.
+    pub def words(): Result[String, List[String]] \ Store.Reading =
+        forM(
+            names <- Store.Reading.list(inputDir()) |> Result.mapErr(problem -> "${inputDir()}: ${problem}");
+            found <- Result.traverse(name -> isConfigured(name) |> Result.map(held -> if (held) name :: Nil else Nil), names)
+        ) yield List.sort(List.flatten(found))
 
-    /// Monza. The relation `284565` carries its 20 lap ways under no role at all
-    /// and names its pit under `pit_lane`. Its `start` and `finish` roles both name
-    /// one node — and that node is a `highway=traffic_signals` point, the pit-exit
-    /// light — so no role is named, and the lap is turned at the authored place.
-    /// That place is the series' 2026 map's finish line, which no source gives in degrees:
-    /// the map, laid over the survey, puts its finish line, its pit-in line and i2 between
-    /// 298 and 334 m before the light, and the place is the survey's point 320 m before it.
-    /// The map is drawn wider than the circuit, so the place is good to some 20 m.
-    def monza(): Circuit = {
-        relation = Some(284565i64),
-        box      = None,
-        pit      = None,
-        bypassed = None,
-        decks    = None,
-        word     = "monza",
-        timedFrom = "",
-        timingLine = Some({place = {lon = 9.280768, lat = 45.616101}, within = Some(25.0)}),
-        elevation = Some(Elevation.Source.LombardiaDtm5),
-        file   = "geometry/monza.geojson",
-        survey = "The Autodromo Nazionale di Monza"
-    }
-
-    /// Fuji. OpenStreetMap holds no relation for this circuit at all — the probe of its
-    /// ground answers nothing — so it is surveyed from a box: every `highway=raceway`
-    /// way the ground holds, of which one closed line is the lap, `Pit lane` is the pit
-    /// the `pit` field names — the other hanger is a 123 m unnamed connector — and the
-    /// drift course, short circuit, kart track and abandoned stubs are what no line
-    /// passes and a box survey therefore leaves out.
-    /// No node stands at the line, so the zero stands on the authored place alone, and a
-    /// place better sourced than this one moves the drawn zero and every Fuji baseline with it.
-    /// That place is the series' 2026 map's finish line, which no source gives in degrees:
-    /// the map, laid over the survey, puts its finish line, start line, i1 and i2 between 59
-    /// and 99 m before the tobi/track-atlas `start_finish` marker the zero stood at, and
-    /// the place is the survey's point 80 m before that marker, good to some 20 m.
-    def fuji(): Circuit = {
-        relation = None,
-        box      = Some({south = 35.3397, west = 138.8927, north = 35.3997, east = 138.9527}),
-        pit      = Some(148621414i64 :: Nil),
-        bypassed = None,
-        decks    = None,
-        word     = "fuji",
-        timedFrom = "",
-        timingLine = Some({place = {lon = 138.926737, lat = 35.371955}, within = Some(25.0)}),
-        elevation = Some(Elevation.Source.GsiDem),
-        file   = "geometry/fuji.geojson",
-        survey = "The Fuji Speedway"
-    }
-
-    /// Spa-Francorchamps. The relation `284560` lists its 30 lap ways under no role at all,
-    /// names one way `pit_lane`, and tags one node `start`; no role names the finish line,
-    /// so the lap is turned at the authored place.
-    ///
-    /// That place is the map's finish line, which no source gives in degrees. The map puts
-    /// its Start Line 122 m after the finish line, and a node stands 123.9 m behind the
-    /// relation's `start` node along the lap — the agreement Barcelona (127 against 128) and
-    /// COTA (296.6 against 297) show between their two tagged nodes — so `start` is the map's
-    /// Start Line and the zero is the survey's point 122 m before it, to within the quarter
-    /// metre the lap is thinned to.
-    ///
-    /// That place is taken off OpenStreetMap's own `start` node, so it checks the survey
-    /// against nothing but itself: a `start` node moved in OpenStreetMap moves the zero with
-    /// it on the next `--fetch`, and only the map's drawing could say which was right.
-    ///
-    /// Its heights are the SPW's LiDAR model of Wallonia at 0.5 m.
-    def spa(): Circuit = {
-        relation = Some(284560i64),
-        box      = None,
-        pit      = None,
-        bypassed = None,
-        decks    = None,
-        word     = "spa",
-        timedFrom = "",
-        timingLine = Some({place = {lon = 5.9660150, lat = 50.4431125}, within = Some(10.0)}),
-        elevation = Some(Elevation.Source.WalloniaMnt),
-        file   = "geometry/spa.geojson",
-        survey = "The Circuit de Spa-Francorchamps"
-    }
-
-    /// São Paulo — Interlagos. The relation `6781071` lists its 25 lap ways under no role at
-    /// all, names one way `pit_lane`, and tags both a `start` and a `finish` node standing
-    /// 60.04 m apart along the lap, which is the offset the 2026 map prints for its Start Line.
-    ///
-    /// `timingLine` is the `finish` node's own place in the kept answer: it checks the tagged
-    /// line against nothing but itself, and is there so that a re-fetch answering a `finish`
-    /// moved more than 10 m fails before it writes anything.
-    ///
-    /// Its heights are the ground returns of the city's 2017 LiDAR survey, read off the
-    /// tiles themselves (`Elevation.Pmsp`); a model of surfaces such as Copernicus GLO-30
-    /// reads grandstands and trees into the lap.
-    def saoPaulo(): Circuit = {
-        relation = Some(6781071i64),
-        box      = None,
-        pit      = None,
-        bypassed = None,
-        decks    = None,
-        word     = "sao_paulo",
-        timedFrom = "finish",
-        timingLine = Some({place = {lon = -46.7001274, lat = -23.7032239}, within = Some(10.0)}),
-        elevation = Some(Elevation.Source.PmspLidar2017),
-        file   = "geometry/sao_paulo.geojson",
-        survey = "The Autódromo José Carlos Pace"
-    }
-
-    /// Imola. The relation `9291096` lists its 35 lap ways under no role at all, names one
-    /// way `pit_lane`, and tags one node `start`; no role names the finish line, so the lap
-    /// is turned at the authored place.
-    ///
-    /// The `start` node is the map's Start Line, not its finish line: it stands 229 m after
-    /// the finish line read below, against the 218 m Start Line Offset the map prints.
-    /// The authored place is the series' 2026 map's finish line, which no source gives in
-    /// degrees: the map, laid over the survey at 1.7 m a pixel to a median 0.4 px, draws
-    /// its finish line 238 m before `start` along the lap, and changes its sector colour
-    /// at i1 and i2 where a finish line 227 m and 221 m before `start` would put them; the
-    /// place is the survey's point 229 m before `start`, good to some 10 m. From there the
-    /// printed Start Line (218 m) falls 11 m before `start` and Pit Out (222.8 m) 6 m before
-    /// it. The map draws its Start Line 290 m round, which no figure it prints agrees with.
-    /// The series' sector times at the 2025 and 2026 races share their laps out as a lap
-    /// timed from this place would, and not as one timed from `start`.
-    ///
-    /// `bypassed` names the Variante Bassa chicane. The relation lists it under no role, as
-    /// it lists every way the lap does run, and the bypass runs through the two nodes the
-    /// chicane joins, so no walk of the relation's ground separates the lap from the chicane
-    /// without being told which is which. The lap of the other 32 ways stands 4,904.5 m
-    /// against the published 4,909 m.
-    ///
-    /// Its heights are Regione Emilia-Romagna's LiDAR model at 0.5 m from its 2022 survey,
-    /// which covers Imola and Faenza but not the whole region; Regione Lombardia's DTM 5x5,
-    /// Monza's, stops at Lombardy.
-    def imola(): Circuit = {
-        relation = Some(9291096i64),
-        box      = None,
-        pit      = None,
-        bypassed = Some(176764793i64 :: 1025616646i64 :: 1025616647i64 :: Nil),
-        decks    = None,
-        word     = "imola",
-        timedFrom = "",
-        timingLine = Some({place = {lon = 11.7168418, lat = 44.3440472}, within = Some(25.0)}),
-        elevation = Some(Elevation.Source.EmiliaRomagnaDtm),
-        file   = "geometry/imola.geojson",
-        survey = "The Autodromo Internazionale Enzo e Dino Ferrari"
-    }
-
-    /// Suzuka, timed as Japan's national series time it: four sectors, where an F1 map
-    /// gives three. The relation `284570` lists its 40 lap ways under no role at all and
-    /// names one way `pit_lane`; it tags no node at any line, so the lap is turned at the
-    /// authored place. Its chicane is the four-wheel one, which is the 5,807 m lap the
-    /// circuit publishes; the lap of its ways stands 5,806.5 m.
-    ///
-    /// That place is the finish line of the circuit's November 2026 course guide, which
-    /// gives it no degrees: the guide's sector map, laid over the survey at 1.4 m a pixel,
-    /// draws its finish line here, and draws the Sector 1 and Sector 2 lines 15 m past and
-    /// 14 m short of the 1,658 m and 2,594 m its printed sector lengths put them at; the
-    /// place is good to some 20 m. Its Sector 3 line is drawn some 110 m past where the
-    /// printed lengths put it, which the spec keeps (README, "Open: where Suzuka's Sector 3
-    /// ends").
-    /// The guide's main map draws its Start some 180 m after this line, and its kilometre
-    /// boards and elevation profile measure from a point some 300 m after it; neither is
-    /// the line the sectors are timed from.
-    ///
-    /// Its heights are the GSI's, as Fuji's are, decked (`Survey.bridged`) where the lap
-    /// crosses itself, 4,941 m over 2,562 m — the deck's ends come within a metre of the
-    /// bridge OpenStreetMap tags — and at `decks`, 2,026 m round after the NIPPO corner,
-    /// where prefectural road 643 (三行庄野線, way `34096664`, `tunnel=yes`) passes under
-    /// the lap and the model reads it six metres down for some 25 m. The place is where
-    /// that road crosses the lap's line; the lap's own way, `183391642`, tags no tunnel.
-    def suzuka(): Circuit = {
-        relation = Some(284570i64),
-        box      = None,
-        pit      = None,
-        bypassed = None,
-        decks    = Some({lon = 136.534854, lat = 34.844974} :: Nil),
-        word     = "suzuka",
-        timedFrom = "",
-        timingLine = Some({place = {lon = 136.538549, lat = 34.845075}, within = Some(25.0)}),
-        elevation = Some(Elevation.Source.GsiDem),
-        file   = "geometry/suzuka.geojson",
-        survey = "The Suzuka Circuit"
-    }
-
-    /// The circuits there are, in the order a run over all of them walks them.
-    pub def circuits(): List[Circuit] =
-        cota() :: leMans() :: barcelona() :: monza() :: fuji() :: spa() :: saoPaulo() :: imola() :: suzuka() :: Nil
+    def isConfigured(name: String): Result[String, Bool] \ Store.Reading =
+        if (not isWord(name))
+            Ok(false)
+        else
+            Store.Reading.exists(configOfWord(name)) |> Result.mapErr(problem -> "${configOfWord(name)}: ${problem}")
 
     /// A circuit by the word a consumer draws it by — the word its directory and its kept
-    /// files are named by too.
-    pub def byWord(word: String): Option[Circuit] =
-        List.find(circuit -> circuit#word == word, circuits())
+    /// files are named by too. A word no directory configures is refused with the words
+    /// that are.
+    pub def byWord(word: String): Result[String, Circuit] \ Store.Reading =
+        let missing = () -> words() |> Result.flatMap(known -> Err(unknown(word, known)));
+        if (not isWord(word))
+            missing()
+        else
+            match Store.Reading.exists(configOfWord(word)) {
+                case Err(problem) => Err("${configOfWord(word)}: ${problem}")
+                case Ok(true)     => configured(word)
+                case Ok(false)    => missing()
+            }
+
+    def configured(word: String): Result[String, Circuit] \ Store.Reading =
+        Cli.Errors.readFile(configOfWord(word))
+            |> Result.mapErr(problem -> "${problem}")
+            |> Result.flatMap(text -> configOf(word, text) |> Result.mapErr(problem -> "${configOfWord(word)}: ${problem}"))
+
+    /// A word names a directory and two files, so it is spelled as nothing else can be
+    /// read as a path: lower-case letters, digits and underscores, and at least one.
+    pub def isWord(word: String): Bool =
+        not String.isEmpty(word) and String.forAll(c -> (c >= 'a' and c <= 'z') or (c >= '0' and c <= '9') or c == '_', word)
+
+    // ------------------------------------------------------------- a config, read
+
+    /// The names a config may give, and no others: a name misspelled is a field the
+    /// survey would silently go without.
+    pub def configKeys(): List[String] =
+        "survey" :: "relation" :: "box" :: "pit" :: "bypassed" :: "decks" ::
+        "timed_from" :: "timing_line" :: "elevation" :: Nil
+
+    /// A circuit's `config.json`, read: the grounding the survey is asked of, the line the
+    /// lap is measured from, and where its heights are sampled. Its word is its
+    /// directory's, and its geometry is served under that word.
+    ///
+    /// What the survey would read two ways is refused here: a relation and a box both or
+    /// neither; a box with no `timing_line`, since a box names no member to measure from;
+    /// a relation that names no `timed_from` and no `timing_line`; `pit` beside a relation,
+    /// which tags its own pit; and `bypassed` or `timed_from` beside a box, which lists no
+    /// members to bypass or time from.
+    pub def configOf(word: String, text: String): Result[String, Circuit] =
+        match Util.Json.parse(text) {
+            case Err(problem)              => Err("the config is no JSON: ${problem}")
+            case Ok(Json.JObject(fields))  => fromFields(word, fields)
+            case Ok(_)                     => Err("the config is no JSON object")
+        }
+
+    def fromFields(word: String, fields: Map[String, Json]): Result[String, Circuit] =
+        match Map.keysOf(fields) |> Set.toList |> List.filter(key -> not List.memberOf(key, configKeys())) {
+            case Nil =>
+                forM(
+                    survey     <- textField("survey", fields) |> Result.flatMap(Option.toOk("the config names no survey"));
+                    relation   <- optionalAt("relation", wholeId, fields);
+                    box        <- optionalAt("box", boxOf, fields);
+                    pit        <- optionalAt("pit", idsOf, fields);
+                    bypassed   <- optionalAt("bypassed", idsOf, fields);
+                    decks      <- optionalAt("decks", placesOf, fields);
+                    timedFrom  <- textField("timed_from", fields) |> Result.map(Option.getWithDefault(""));
+                    timingLine <- optionalAt("timing_line", lineOf, fields);
+                    elevation  <- optionalAt("elevation", sourceOf, fields);
+                    _          <- grounded(relation, box, pit, bypassed, timedFrom, timingLine)
+                ) yield {
+                    relation = relation, box = box, pit = pit, bypassed = bypassed, decks = decks,
+                    word = word, timedFrom = timedFrom, timingLine = timingLine, elevation = elevation,
+                    file = "${servedDir()}/${word}${Geometry.extension()}", survey = survey
+                }
+            case strays => Err("the config names ${String.intercalate(", ", strays)}, which configures nothing (a config names ${String.intercalate(", ", configKeys())})")
+        }
+
+    def grounded(relation: Option[Int64], box: Option[Box], pit: Option[List[Int64]], bypassed: Option[List[Int64]], timedFrom: String, timingLine: Option[TimingLine]): Result[String, Unit] =
+        match (relation, box) {
+            case (Some(_), Some(_)) => Err("the config names a relation and a box: a circuit is surveyed from one of them")
+            case (None, None)       => Err("the config names neither a relation nor a box to survey")
+            case (Some(_), None) =>
+                if (Option.nonEmpty(pit))
+                    Err("the config names a pit beside a relation, which tags its own pit_lane")
+                else if (timedFrom == "" and Option.isEmpty(timingLine))
+                    Err("the config names no timed_from and no timing_line: nothing says where the lap is measured from")
+                else
+                    Ok(())
+            case (None, Some(_)) =>
+                if (Option.isEmpty(timingLine))
+                    Err("the config names a box and no timing_line: a box names nothing to measure from")
+                else if (Option.nonEmpty(bypassed) or timedFrom != "")
+                    Err("the config names bypassed or timed_from beside a box, which lists no members")
+                else
+                    Ok(())
+        }
+
+    def textField(key: String, fields: Map[String, Json]): Result[String, Option[String]] =
+        match Map.get(key, fields) {
+            case None                     => Ok(None)
+            case Some(Json.JString(said)) => Ok(Some(said))
+            case Some(_)                  => Err("the config's ${key} is not text")
+        }
+
+    def optionalAt(key: String, read: (String, Json) -> Result[String, a], fields: Map[String, Json]): Result[String, Option[a]] =
+        match Map.get(key, fields) {
+            case None       => Ok(None)
+            case Some(json) => read(key, json) |> Result.map(Some)
+        }
+
+    def numberOf(key: String, json: Json): Result[String, Float64] =
+        match json {
+            case Json.JNumber(spelled) =>
+                Float64.fromString(BigDecimal.toPlainString(spelled)) |> Option.toOk("the config's ${key} is a number no double reads")
+            case _ => Err("the config's ${key} is not a number")
+        }
+
+    def wholeId(key: String, json: Json): Result[String, Int64] =
+        match json {
+            case Json.JNumber(spelled) =>
+                Int64.fromString(BigDecimal.toPlainString(spelled)) |> Option.toOk("the config's ${key} is not a whole id")
+            case _ => Err("the config's ${key} is not an id")
+        }
+
+    def idsOf(key: String, json: Json): Result[String, List[Int64]] =
+        match json {
+            case Json.JArray(items) => items |> Vector.toList |> Result.traverse(wholeId(key))
+            case _                  => Err("the config's ${key} is not a list of ids")
+        }
+
+    /// An object holding exactly the names given, each a number, and those named
+    /// optional where it holds them.
+    def numbersOf(key: String, wanted: List[String], optional: List[String], json: Json): Result[String, Map[String, Float64]] =
+        match json {
+            case Json.JObject(fields) =>
+                let names = fields |> Map.keysOf |> Set.toList;
+                let strays = names |> List.filter(name -> not List.memberOf(name, wanted) and not List.memberOf(name, optional));
+                let missing = wanted |> List.filter(name -> not Map.memberOf(name, fields));
+                if (not List.isEmpty(strays))
+                    Err("the config's ${key} names ${String.intercalate(", ", strays)}, which it does not take")
+                else if (not List.isEmpty(missing))
+                    Err("the config's ${key} gives no ${String.intercalate(", ", missing)}")
+                else
+                    names
+                        |> Result.traverse(name -> Map.get(name, fields) |> Option.toOk("") |> Result.flatMap(numberOf("${key}.${name}")) |> Result.map(n -> (name, n)))
+                        |> Result.map(List.toMap)
+            case _ => Err("the config's ${key} is not an object")
+        }
+
+    def placeOf(key: String, json: Json): Result[String, Place] =
+        numbersOf(key, "lat" :: "lon" :: Nil, Nil, json)
+            |> Result.map(n -> {lat = Map.getWithDefault("lat", 0.0, n), lon = Map.getWithDefault("lon", 0.0, n)})
+
+    def placesOf(key: String, json: Json): Result[String, List[Place]] =
+        match json {
+            case Json.JArray(items) => items |> Vector.toList |> Result.traverse(placeOf(key))
+            case _                  => Err("the config's ${key} is not a list of places")
+        }
+
+    def lineOf(key: String, json: Json): Result[String, TimingLine] =
+        numbersOf(key, "lat" :: "lon" :: Nil, "within_m" :: Nil, json)
+            |> Result.map(n -> {
+                place  = {lat = Map.getWithDefault("lat", 0.0, n), lon = Map.getWithDefault("lon", 0.0, n)},
+                within = Map.get("within_m", n)
+            })
+
+    def boxOf(key: String, json: Json): Result[String, Box] =
+        numbersOf(key, "south" :: "west" :: "north" :: "east" :: Nil, Nil, json)
+            |> Result.flatMap(n -> {
+                let at = name -> Map.getWithDefault(name, 0.0, n);
+                if (at("south") >= at("north") or at("west") >= at("east"))
+                    Err("the config's ${key} does not open north-east")
+                else
+                    Ok({south = at("south"), west = at("west"), north = at("north"), east = at("east")})
+            })
+
+    def sourceOf(key: String, json: Json): Result[String, Elevation.Source] =
+        match json {
+            case Json.JString(name) =>
+                Elevation.sourceNamed(name)
+                    |> Option.toOk("the config's ${key} names ${name}, which is no height source (known are ${Elevation.sources() |> List.map(Elevation.nameOf) |> String.intercalate(", ")})")
+            case _ => Err("the config's ${key} is not a source's name")
+        }
 
     // ------------------------------------------------------------ the circuit's spec
 
@@ -494,6 +445,10 @@ pub mod Circuit {
     pub def keptElevation(circuit: Circuit): String =
         keptIn(circuit, keptElevationName())
 
+    /// The kept answer of the circuit a word names, before any config is read.
+    pub def keptAnswerOf(word: String): String =
+        "${inputDir()}/${word}/${keptAnswerName()}"
+
     def keptIn(circuit: Circuit, name: String): String =
         "${inputDir()}/${circuit#word}/${name}"
 
@@ -509,6 +464,18 @@ pub mod Circuit {
     /// rather than derived from this, and `TestCircuit` holds it to the word.
     pub def servedDir(): String =
         "geometry"
+
+    /// A circuit's config, in its own directory.
+    pub def configOfWord(word: String): String =
+        "${inputDir()}/${word}/${configName()}"
+
+    /// The name a circuit's config is authored under in its own directory.
+    pub def configName(): String =
+        "config.json"
+
+    /// The name the judgements a circuit's config and spec rest on are kept under.
+    pub def decisionsName(): String =
+        "decisions.json"
 
     /// The name the spec is authored under in a circuit's own directory.
     pub def specName(): String =
@@ -528,7 +495,7 @@ pub mod Circuit {
     /// name spelled a second time somewhere is a directory it stops calling out, and a
     /// fence that stays green.
     pub def keptNames(): List[String] =
-        specName() :: keptAnswerName() :: keptElevationName() :: Nil
+        configName() :: decisionsName() :: specName() :: keptAnswerName() :: keptElevationName() :: Nil
 
     /// A path's last part: the name a file is known by where a directory has been
     /// listed rather than a path authored. Everything above the name is dropped rather
@@ -541,6 +508,6 @@ pub mod Circuit {
         }
 
     /// The sentence for a word no circuit answers to, naming the words that do.
-    pub def unknown(word: String): String =
-        "no circuit is surveyed under '${word}': known are ${circuits() |> List.map(circuit -> circuit#word) |> String.intercalate(", ")}"
+    pub def unknown(word: String, known: List[String]): String =
+        "no circuit is surveyed under '${word}': known are ${String.intercalate(", ", known)}"
 }

@@ -91,7 +91,7 @@ A class-data archive (`-XX:+AutoCreateSharedArchive`) took some 0.1 s more off a
 
 ### Code owners and `main`'s ruleset
 
-`.github/CODEOWNERS` names the rules — `src/` but for the circuits' records in `src/Circuit.flix`, `test/`, `.github/`, the flake, the Flix project's files and the viewer's checks — and `.github/pull_request_template.md` asks every pull request what kind of change it is, what the fence said, which signatures changed and which judgements it made.
+`.github/CODEOWNERS` names the rules — `src/`, `test/`, `.github/`, the flake, the Flix project's files and the viewer's checks — and `.github/pull_request_template.md` asks every pull request what kind of change it is, what the fence said, which signatures changed and which judgements it made.
 Code owners only bind once `main` requires them, which is a setting of the repository and not a file: a ruleset on `main` requiring a pull request, the `test` check, and a code owner's review, with the repository's admins allowed to bypass it through a pull request.
 With one maintainer, the owner cannot approve a pull request opened under their own account, an agent's included: a change to the rules is then merged only by bypassing the ruleset, deliberately and on the record, while a change to data alone needs no owner's review at all. That is the distinction the principles ask for.
 
@@ -111,7 +111,7 @@ The check that a pull request does not carry data and rules together waits for p
 
 ### 5. Inputs and judgements as data
 
-- **`circuits/<word>/config.json`**: the circuit records now authored in `src/Circuit.flix` move into data that Flix reads and refuses. Adding a circuit then touches no code, which is what lets data and rules travel in separate pull requests, and the lists that name every circuit (`TestSurvey`, `TestRegenerate`, the README's table) can be derived from the directories.
+- **`circuits/<word>/config.json`** — **done**: the circuit records once authored in `src/Circuit.flix` are data that `Circuit.configOf` reads and refuses, and a directory holding one is a circuit. Adding a circuit touches no code, which is what lets data and rules travel in separate pull requests; the commands walk the directories in the order of their words, a word no directory answers is a run's failure naming the words that do, and the tests read fixtures of their own rather than the kept circuits. The README's table is the one list left by hand.
 - **`circuits/<word>/decisions.json`**: every judgement, what it rests on, its residuals and what it was checked against — the prose now in config comments and in the README. An unsettled question is kept `open` with the evidence that would settle it: Suzuka's Sector 3 is the first.
 
 ### 6. Skills, hooks and review

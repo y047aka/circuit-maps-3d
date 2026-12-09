@@ -7,11 +7,13 @@
 /// reads the real files.
 pub mod TestStore {
 
-    /// Every circuit's own geometry is a path a geometry may be published at.
+    /// A circuit's own geometry, as its config is read, is a path a geometry may be
+    /// published at.
     @Test
     def testEveryCircuitsGeometryIsPublishable(): Unit \ Assert =
-        foreach (circuit <- Circuit.circuits())
-            Assert.assertEq(expected = Ok(()), Store.publishable(circuit#file))
+        foreach (word <- "cota" :: "le_mans" :: "sao_paulo" :: Nil)
+            foreach (circuit <- Option.toList(Fixture.circuit(word)) ++ (Circuit.configOf(word, "{\"survey\": \"x\", \"relation\": 1, \"timed_from\": \"f\"}") |> Result.toList))
+                Assert.assertEq(expected = Ok(()), Store.publishable(circuit#file))
 
     /// A kept input, a path outside the published directory, one climbing out of it and
     /// one into a directory below it are all refused.

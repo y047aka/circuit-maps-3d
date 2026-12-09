@@ -1,0 +1,31 @@
+{
+  "decisions": [
+    {
+      "id": "no-timed-role",
+      "about": "timed_from",
+      "status": "settled",
+      "judgement": "The relation carries its 20 lap ways under no role and names its pit under pit_lane. Its start and finish roles both name one node, and that node is a highway=traffic_signals point, the pit-exit light, so no role is named and the lap is turned at the authored place.",
+      "rests_on": [
+        "relation 284565's members and the tags of the node its start and finish roles name"
+      ]
+    },
+    {
+      "id": "timing-line-place",
+      "about": "timing_line",
+      "status": "settled",
+      "judgement": "The place is the series' 2026 map's finish line, which no source gives in degrees: the map, laid over the survey, puts its finish line, its pit-in line and i2 between 298 and 334 m before the pit-exit light, and the place is the survey's point 320 m before it. The map is drawn wider than the circuit, so the place is good to some 20 m.",
+      "rests_on": [
+        "the series' 2026 circuit map's drawing, laid over the survey"
+      ],
+      "checked_against": [
+        "the finish line, the pit-in line and i2 put the line between 298 and 334 m before the light"
+      ],
+      "residuals_m": [
+        -22.0,
+        14.0
+      ],
+      "good_to_m": 20,
+      "independent_of_openstreetmap": true
+    }
+  ]
+}

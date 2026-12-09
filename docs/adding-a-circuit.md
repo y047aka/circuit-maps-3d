@@ -37,26 +37,30 @@ The length is what tells the full circuit from the GP circuit standing beside it
 The report is for a human, not for a name: read it before writing a config, and note how the relation tags its start/finish line — no two of the kept circuits tag it alike.
 
 **When the probe comes back empty,** OpenStreetMap holds that circuit as loose `highway=raceway` ways rather than a relation — Fuji is mapped that way.
-Author the box grounding instead: `relation = None`, a `box` around the ground, and a `timingLine` at the line's place.
+Author the box grounding instead: no `relation`, a `box` around the ground, and a `timing_line` at the line's place.
 `survey <word> --fetch` reads the ground and names every refusal by way id: author the box loosely and let the refusals tell you what else the box holds.
 
-## 3. Author the config — `src/Circuit.flix`
+## 3. Author the config — `circuits/<word>/config.json`
 
-Add one `def <word>(): Circuit` and append it to `circuits()`.
-Its doc-comment is where *how the relation is actually tagged*, and where its line's place came from, belong.
-Its `file` is `geometry/<word>.geojson`; `TestCircuit` holds it to the word.
+A circuit is configured by its directory holding a `config.json`: no code names it, and every command that walks every circuit walks the directories that hold one, in the order of their words.
+`Circuit.configOf` reads it and refuses a key it does not know, a figure of the wrong kind, and a grounding that is not exactly one; the other configs are the shapes to copy.
+The config holds figures only. *How the relation is actually tagged*, and where its line's place came from, is a judgement, and belongs in `decisions.json` (below).
 
-- `relation` / `box` / `pit` — exactly one grounding: the relation the ways are named by, or the box whose raceway ways are chained by standing at the line. A box at a racing complex may hang more than one line off the lap, and the survey reads geometry and one-way tags rather than any way's `name`; `pit` names the pit lane's ways by id then, as a relation's members do.
+- `survey` — the sentence the survey's reports name the circuit by (`"The Fuji Speedway"`).
+- `relation` / `box` / `pit` — exactly one grounding: the relation the ways are named by, or the box (`south`, `west`, `north`, `east`) whose raceway ways are chained by standing at the line. A box at a racing complex may hang more than one line off the lap, and the survey reads geometry and one-way tags rather than any way's `name`; `pit` names the pit lane's ways by id then, as a relation's members do, and is refused beside a relation.
 - `bypassed` — where a relation lists ground under no role that the lap no longer runs (Imola's bypassed Variante Bassa chicane), its ways' ids. The chain takes every unroled way and a failure to chain names what it left out; this is how a name answers it.
-- `timedFrom` — the relation member naming the line the lap is timed across; every metre is measured from it. Leave it `""` where the relation tags no member at the finish line (Monza's roles name the pit-exit light): the lap is then turned at `timingLine`'s place, as a box's is.
-- `timingLine` — the finish line's place (and the `within` the survey may allow). With a `timedFrom` it checks the tagged node; without one it *is* the zero.
-- `elevation` — the height source that covers the circuit's country, if any (`Elevation.Source`).
-- `decks` — a place where the lap passes over something other than its own track, such as a road in a tunnel, read where OpenStreetMap's road crosses the lap's line; the lap's own crossings need none. Find them in the height profile, as a pit some metres deep and tens of metres wide.
+- `timed_from` — the relation member naming the line the lap is timed across; every metre is measured from it. Leave it out where the relation tags no member at the finish line (Monza's roles name the pit-exit light): the lap is then turned at `timing_line`'s place, as a box's is.
+- `timing_line` — the finish line's place, `lat`, `lon` and the `within_m` the survey may allow. With a `timed_from` it checks the tagged node; without one it *is* the zero. A relation needs one or the other, a box needs this.
+- `elevation` — the height source that covers the circuit's country, if any, by its name (`gsi-dem`, `ign-lidar-hd`, …; `Elevation.nameOf`).
+- `decks` — a place (`lat`, `lon`) where the lap passes over something other than its own track, such as a road in a tunnel, read where OpenStreetMap's road crosses the lap's line; the lap's own crossings need none. Find them in the height profile, as a pit some metres deep and tens of metres wide.
+
+**The judgements — `circuits/<word>/decisions.json`.** Every figure above that is a reading rather than a fact has a decision whose `about` names its key: what was judged (`judgement`), what it `rests_on`, what it was `checked_against`, the `residuals_m` of that check and the `good_to_m` it leaves the figure, and whether the check is `independent_of_openstreetmap`.
+A question that is not settled is kept `"status": "open"` with what `would_settle_it` — Suzuka's `sector-3-end` is the shape.
 
 **The finish line's place.** The map gives every distance from its finish line and none of its degrees.
 Check a tagged line against the map's Start Line Offset: the relation's `start` node should stand that far after `finish` (Barcelona 127 m against 128, COTA 296.6 against 297).
-Where nothing tags the line, the place is read off the map's drawing laid over the survey, its drawn lines read against their printed distances; Monza's and Fuji's config comments say how, and that it is good to some 20 m.
-A place taken off OpenStreetMap or a third-party dataset checks the survey against nothing but itself — say so in the comment.
+Where nothing tags the line, the place is read off the map's drawing laid over the survey, its drawn lines read against their printed distances; Monza's and Fuji's `timing-line-place` decisions say how, and that it is good to some 20 m.
+A place taken off OpenStreetMap or a third-party dataset checks the survey against nothing but itself — say so in its decision, `"independent_of_openstreetmap": false`.
 
 ## 4. Keep the evidence, lay the geometry
 
@@ -81,13 +85,10 @@ nix run .#geometry -- survey <word> --write
 Commit `circuits/<word>/` and the `.geojson` together: the first is re-runnable evidence, the last the published file.
 To read a fresh survey against the old one: `nix run .#geometry -- diff <a.geojson> <b.geojson> [--svg ...]`.
 
-## 5. The lists that name every circuit
+## 5. The table that names every circuit
 
-These freeze the inventory, so a new circuit fails each by name until it joins:
-
-- `test/TestSurvey.flix` — the `known are …` refusal message.
-- `test/TestRegenerate.flix` — the `drawn`/`words` lists over `Circuit.circuits()`.
-- `README.md`'s table of circuits.
+No code lists the circuits: `regenerate`, the fence and a refused word's `known are …` read them off the directories.
+`README.md`'s table of circuits is the one list left; add the circuit's row.
 
 ## 6. Verify
 

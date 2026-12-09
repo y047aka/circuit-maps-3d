@@ -263,7 +263,7 @@ pub mod TestSurvey {
     /// An answer read, chained and written: the bytes the file would carry, or the sentence
     /// that refuses it.
     def written(word: String, text: String): Result[String, String] =
-        match Circuit.byWord(word) {
+        match Fixture.circuit(word) {
             case None => Err("the test names no circuit")
             case Some(circuit) =>
                 match Overpass.Answer.read(text) {
@@ -345,7 +345,7 @@ pub mod TestSurvey {
     @Test
     def testThePublishedLineNarrowsItsOwnCrosshairAndNamesNoneToTen(): Unit \ Assert =
         let asking = answer(List.append(relation(6537729, member("node", "finish", 1) :: Nil) :: Nil, places()));
-        match Circuit.byWord("cota") {
+        match Fixture.circuit("cota") {
             case None => Assert.assertTrue(false)
             case Some(cota) =>
                 let place = Option.getWithDefault({lat = 0.0, lon = 0.0}, Option.map(line -> line#place, cota#timingLine));
@@ -563,7 +563,7 @@ pub mod TestSurvey {
         match Survey.parse("cota" :: Nil) {
             case Err(problem) => Assert.assertTrueWithMsg(false, "parsed: ${problem}")
             case Ok(asked) =>
-                Assert.assertTrue(asked#circuit#word == "cota");
+                Assert.assertTrue(asked#word == "cota");
                 Assert.assertTrue(asked#answer == "circuits/cota/overpass.json");
                 // The answer taken from the circuit's directory is not one the reader asked
                 // for, which is what tells a circuit nobody has surveyed from a file that
@@ -577,7 +577,6 @@ pub mod TestSurvey {
     @Test
     def testParseRefusesWhatItCannotSurvey(): Unit \ Assert =
         Assert.assertTrue(argumentRefused("survey reads one circuit", Survey.parse(Nil)));
-        Assert.assertTrue(argumentRefused("no circuit is surveyed under 'qatar': known are cota, le_mans, barcelona, monza, fuji, spa, sao_paulo, imola, suzuka", Survey.parse("qatar" :: Nil)));
         Assert.assertTrue(argumentRefused("option '--answer' requires an argument", Survey.parse("--answer" :: Nil)));
         // A flag is no file: `--answer --write` is a reader who meant something else, and
         // the survey that read it as a path would report a file that cannot be opened.
@@ -604,7 +603,7 @@ pub mod TestSurvey {
         match Survey.parse("cota" :: "--fetch" :: Nil) {
             case Err(problem) => Assert.assertTrueWithMsg(false, "parsed: ${problem}")
             case Ok(asked) =>
-                Assert.assertTrue(asked#circuit#word == "cota");
+                Assert.assertTrue(asked#word == "cota");
                 Assert.assertTrue(asked#fetch);
                 // A `--fetch` without `--write` keeps the evidence and answers whether
                 // the fresh survey moves the served bytes, laying nothing down.
@@ -867,7 +866,7 @@ pub mod TestSurvey {
 
     /// A refusal that says what the reader asked for, which is the only thing a command can
     /// say to someone at a terminal.
-    def argumentRefused(problem: String, asked: Result[Cli.Args.ArgsError, Survey.Request]): Bool =
+    def argumentRefused(problem: String, asked: Result[Cli.Args.ArgsError, Survey.Named]): Bool =
         match asked {
             case Err(one) => String.contains({substr = problem}, "${one}")
             case Ok(_)    => false
@@ -1126,5 +1125,16 @@ pub mod TestSurvey {
             case Ok(request) => Assert.assertTrue(not request#json)
             case Err(_)      => Assert.assertTrue(false)
         }
+
+    /// A word no config answers to is a run that never got to an answer: said on stderr
+    /// at 1, naming the words that do, and asking nothing.
+    @Test
+    def testAWordNoConfigAnswersToIsRefusedWithTheWordsThatDo(): Unit \ Assert = {
+        let disk = Map.insert(Circuit.configOfWord("turned"), "{\"survey\": \"The Square\", \"relation\": 7, \"timed_from\": \"finish\"}", squareKept());
+        let ((code, written), said) = Fixture.heard(() -> Fixture.unasked(() -> Fixture.onDisk(disk, () -> Survey.exitCode("qatar" :: Nil))));
+        Assert.assertEq(expected = 1, code);
+        Assert.assertEq(expected = Nil, written#wrote);
+        Assert.assertEq(expected = "! Error: no circuit is surveyed under 'qatar': known are turned" :: Nil, said)
+    }
 
 }

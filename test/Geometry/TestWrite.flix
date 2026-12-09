@@ -60,7 +60,7 @@ pub mod Geometry.TestWrite {
     }
 
     def written(word: String, given: Circuit.Figures, geometry: Survey.Geometry): Result[String, String] =
-        match Circuit.byWord(word) {
+        match Fixture.circuit(word) {
             case None       => Err("the test names no circuit")
             case Some(circuit) => Ok(Geometry.Write.file(circuit, given, geometry))
         }

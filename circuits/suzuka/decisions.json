@@ -1,0 +1,81 @@
+{
+  "decisions": [
+    {
+      "id": "four-sectors",
+      "about": "spec",
+      "status": "settled",
+      "judgement": "Suzuka is timed as Japan's national series time it: four sectors, where an F1 map gives three. Its chicane is the four-wheel one, which is the 5,807 m lap the circuit publishes.",
+      "rests_on": [
+        "the circuit's November 2026 course guide"
+      ],
+      "checked_against": [
+        "the lap of the relation's ways stands 5,806.5 m, against the 5,807 m published"
+      ],
+      "residuals_m": [
+        -0.5
+      ]
+    },
+    {
+      "id": "no-timed-role",
+      "about": "timed_from",
+      "status": "settled",
+      "judgement": "The relation lists its 40 lap ways under no role and names one way pit_lane; it tags no node at any line, so the lap is turned at the authored place.",
+      "rests_on": [
+        "relation 284570's members"
+      ]
+    },
+    {
+      "id": "timing-line-place",
+      "about": "timing_line",
+      "status": "settled",
+      "judgement": "The place is the finish line of the circuit's November 2026 course guide, which gives it no degrees: the guide's sector map, laid over the survey at 1.4 m a pixel, draws its finish line here, and draws the Sector 1 and Sector 2 lines 15 m past and 14 m short of the 1,658 m and 2,594 m its printed sector lengths put them at. The guide's main map draws its Start some 180 m after this line, and its kilometre boards and elevation profile measure from a point some 300 m after it; neither is the line the sectors are timed from.",
+      "rests_on": [
+        "the circuit's November 2026 course guide's sector map, laid over the survey at 1.4 m a pixel"
+      ],
+      "checked_against": [
+        "the Sector 1 line drawn 15 m past the printed 1,658 m",
+        "the Sector 2 line drawn 14 m short of the printed 2,594 m"
+      ],
+      "residuals_m": [
+        15.0,
+        -14.0
+      ],
+      "good_to_m": 20,
+      "independent_of_openstreetmap": true
+    },
+    {
+      "id": "sector-3-end",
+      "about": "spec",
+      "status": "open",
+      "judgement": "The course guide's printed lengths and its drawing disagree on where Sector 3 ends and Sector 4 begins, by some 110 m, and the spec keeps the printed lengths (intermediate3 at 4,724 m, S3/S4 2,130/1,083 m) until race data settles it. The sector map's Sector 3 (SPEED TRAP) line, laid over the survey, stands about 4,835 m round; the guide's words, \"Umamusume 130R 200m手前\", put it about 4,845 m. The drawn line stands where the words put it; at the printed 4,724 m it would stand some 320 m before 130R. The printed lengths may have been measured along another line than the centreline, or the drawing and the words may be the ones out of date. The sector map's other lines agree with the printed lengths, so the question is the Sector 3 line alone, and moving it moves no other line.",
+      "rests_on": [
+        "the course guide's printed sector lengths",
+        "the course guide's sector map, laid over the survey",
+        "the course guide's words for the speed trap"
+      ],
+      "checked_against": [
+        "the drawn line stands about 111 m past the printed one",
+        "the words put it about 121 m past"
+      ],
+      "residuals_m": [
+        111.0,
+        121.0
+      ],
+      "independent_of_openstreetmap": true,
+      "would_settle_it": "A race: on the West Straight a car covers 110 m in about 1.3 s at 300 km/h, so a series' published sector times say which line it times to. Read the S3 and S4 times of laps by one car alongside its speed trap or its telemetry, or set the share of the lap each sector takes against the shares the two lines would give. If the drawn line is the one timed to, lines.intermediate3.metres becomes that figure (keeping sums honest, as a line read off the drawing rather than summed), this decision is settled with that reading, and regenerate suzuka --write re-lays the sectors."
+    },
+    {
+      "id": "tunnel-deck",
+      "about": "decks",
+      "status": "settled",
+      "judgement": "Its heights are the GSI's, as Fuji's are, decked where the lap crosses itself, 4,941 m over 2,562 m, where the deck's ends come within a metre of the bridge OpenStreetMap tags; and at the place in decks, 2,026 m round after the NIPPO corner, where prefectural road 643 (三行庄野線, way 34096664, tunnel=yes) passes under the lap and the model reads it six metres down for some 25 m. The place is where that road crosses the lap's line; the lap's own way, 183391642, tags no tunnel.",
+      "rests_on": [
+        "way 34096664's tunnel=yes",
+        "the GSI model's reading along the lap"
+      ],
+      "checked_against": [
+        "the self-crossing deck's ends come within a metre of the bridge OpenStreetMap tags"
+      ]
+    }
+  ]
+}

@@ -179,4 +179,20 @@ pub mod Fixture {
             case Some(Util.Json.Json.JNumber(n)) => Some("${n}")
             case _                               => None
         }
+
+    // ------------------------------------------------------------- configs, as kept
+
+    /// The configs the tests lay their fixtures under, as `circuits/<word>/config.json`
+    /// keeps them: COTA's, timed from a tagged node and checked against a place, and Le
+    /// Mans's, timed from a node alone. `TestCircuit` holds each to the file it copies.
+    pub def configText(word: String): Option[String] =
+        match word {
+            case "cota"    => Some("{   \"survey\": \"The Circuit of the Americas\",   \"relation\": 6537729,   \"timed_from\": \"finish\",   \"timing_line\": {     \"lat\": 30.1335278,     \"lon\": -97.6422583,     \"within_m\": 10   },   \"elevation\": \"usgs-3dep\" }")
+            case "le_mans" => Some("{   \"survey\": \"The Circuit de la Sarthe\",   \"relation\": 2126739,   \"timed_from\": \"start-finish\",   \"elevation\": \"ign-lidar-hd\" }")
+            case _         => None
+        }
+
+    /// A circuit the tests lay their fixtures under, read from its kept config.
+    pub def circuit(word: String): Option[Circuit.Circuit] =
+        configText(word) |> Option.flatMap(text -> Circuit.configOf(word, text) |> Result.toOption)
 }

@@ -1,0 +1,15 @@
+{
+  "survey": "The Autodromo Internazionale Enzo e Dino Ferrari",
+  "relation": 9291096,
+  "bypassed": [
+    176764793,
+    1025616646,
+    1025616647
+  ],
+  "timing_line": {
+    "lat": 44.3440472,
+    "lon": 11.7168418,
+    "within_m": 25
+  },
+  "elevation": "emilia-romagna-dtm"
+}

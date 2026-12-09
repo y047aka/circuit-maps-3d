@@ -1,0 +1,11 @@
+{
+  "survey": "The Circuit de Barcelona-Catalunya",
+  "relation": 284540,
+  "timed_from": "finish",
+  "timing_line": {
+    "lat": 41.571101,
+    "lon": 2.262122,
+    "within_m": 25
+  },
+  "elevation": "icgc-met2"
+}

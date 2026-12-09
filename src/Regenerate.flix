@@ -42,15 +42,23 @@ pub mod Regenerate {
         mode     = Mode
     }
 
+    /// The words as given — none for every circuit there is — and what the run does.
+    /// Which circuits the words answer to is a reading of the configs, and is the run's
+    /// (`resolved`).
+    pub type alias Named = {
+        words = List[String],
+        mode  = Mode
+    }
+
     // ------------------------------------------------------------------- the command
 
-    pub def parse(args: List[String]): Result[ArgsError, Request] =
+    pub def parse(args: List[String]): Result[ArgsError, Named] =
         match Cli.Args.scan(optionDescrs(), args) {
             case Err(problem) => Err(problem)
             case Ok(scanned)  => completed(scanned)
         }
 
-    def completed(scanned: Cli.Args.Scanned[Setting]): Result[ArgsError, Request] =
+    def completed(scanned: Cli.Args.Scanned[Setting]): Result[ArgsError, Named] =
         complete(scanned#words, List.exists(isWriting, scanned#options), List.exists(isFreeze, scanned#options))
 
     enum Setting with Eq {
@@ -83,38 +91,23 @@ pub mod Regenerate {
     def isFreeze(setting: Setting): Bool =
         setting == Setting.Freeze
 
-    def complete(named: List[String], write: Bool, freeze: Bool): Result[ArgsError, Request] =
+    def complete(named: List[String], write: Bool, freeze: Bool): Result[ArgsError, Named] =
         if (write and freeze)
             Err(ArgsError.ParseErrors("--write and --freeze ask for opposite things: the kept answer, and a fresh survey." :: Nil))
         else
-            match picked(named) {
-                case Err(problem) => Err(ArgsError.ParseErrors(problem :: Nil))
-                case Ok(chosen) =>
-                    Ok({
-                        circuits = chosen,
-                        mode = if (freeze) Mode.Freeze else if (write) Mode.Write else Mode.Compare
-                    })
-            }
+            Ok({
+                words = named,
+                mode = if (freeze) Mode.Freeze else if (write) Mode.Write else Mode.Compare
+            })
 
     /// The circuits a run walks: the reader's own words in the order they typed
-    /// them, or every circuit this project surveys. A word no circuit answers to
-    /// fails the whole run before it walks any of them.
-    def picked(words: List[String]): Result[String, List[Circuit]] =
+    /// them, or every circuit configured, in the order their words sort. A word no
+    /// circuit answers to fails the whole run before it walks any of them.
+    pub def picked(words: List[String]): Result[String, List[Circuit]] \ Store.Reading =
         if (List.isEmpty(words))
-            Ok(Circuit.circuits())
+            Circuit.circuits()
         else
-            List.foldLeft(
-                (chosen, word) -> match chosen {
-                    case Err(problem) => Err(problem)
-                    case Ok(surveyed) =>
-                        match Circuit.byWord(word) {
-                            case None          => Err(Circuit.unknown(word))
-                            case Some(circuit) => Ok(surveyed ++ (circuit :: Nil))
-                        }
-                },
-                Ok(Nil),
-                words
-            )
+            Result.traverse(Circuit.byWord, words)
 
     pub def usage(): String =
         Util.GetOpt.usageInfo(
@@ -126,12 +119,19 @@ pub mod Regenerate {
     /// opposite flags, a run that could not ask, survey or write, and a drawing
     /// that moved.
     pub def exitCode(args: List[String]): Int32 \ { Store.Reading, Store.Keeping, Store.Publishing, OpenStreetMap, Console } =
-        Cli.Args.comeTo(arguments(args), asking)
+        Cli.Args.comeTo(arguments(args), resolved)
 
     /// The arguments as far as the flag table reads them, before the fence asks which
     /// words answer to circuits.
-    pub def arguments(args: List[String]): Cli.Args.Parsed[Request] =
+    pub def arguments(args: List[String]): Cli.Args.Parsed[Named] =
         Cli.Args.prepare(optionDescrs(), usage(), isHelp, completed, args)
+
+    /// The words read as the circuits their configs configure, and walked.
+    def resolved(named: Named): Outcome \ { Store.Reading, Store.Keeping, Store.Publishing, OpenStreetMap, Console } =
+        match picked(named#words) {
+            case Err(problem)  => Outcome.Failed(problem)
+            case Ok(circuits)  => asking({circuits = circuits, mode = named#mode})
+        }
 
     /// Every circuit, in the order the reader named them — or every circuit this
     /// project surveys, named in the order it surveys them — each read and judged as
@@ -168,11 +168,12 @@ pub mod Regenerate {
     /// the project's own sources among them — keeps no evidence, and says nothing.
     def unwordedEvidence(): Result[String, List[String]] \ Store.Reading =
         forM(
-            names <- listed(Circuit.inputDir());
-            keeps <- Result.traverse(keepsEvidence, names)
+            configured <- Circuit.words();
+            names      <- listed(Circuit.inputDir());
+            keeps      <- Result.traverse(keepsEvidence, names)
         ) yield
             Regenerate.Unlisted.detect(
-                Regenerate.Unlisted.words(Circuit.circuits()),
+                configured,
                 List.flatten(keeps)
             )
 
@@ -205,12 +206,14 @@ pub mod Regenerate {
 
     /// Geometry files in the served directory whose name no config's `file` is.
     def undrawn(): Result[String, List[String]] \ Store.Reading =
-        listed(Circuit.servedDir())
-            |> Result.map(files ->
-                Regenerate.Unlisted.detect(
-                    Regenerate.Unlisted.drawn(Circuit.circuits()),
-                    List.filter(file -> String.endsWith({suffix = Geometry.extension()}, file), files)
-                ))
+        forM(
+            configured <- Circuit.words();
+            files      <- listed(Circuit.servedDir())
+        ) yield
+            Regenerate.Unlisted.detect(
+                Regenerate.Unlisted.drawn(configured),
+                List.filter(file -> String.endsWith({suffix = Geometry.extension()}, file), files)
+            )
 
     /// One circuit's answer, as the walk leaves it, each one printed where it was
     /// found and none of them enough on its own for the exit code.

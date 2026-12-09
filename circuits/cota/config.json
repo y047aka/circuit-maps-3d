@@ -1,0 +1,11 @@
+{
+  "survey": "The Circuit of the Americas",
+  "relation": 6537729,
+  "timed_from": "finish",
+  "timing_line": {
+    "lat": 30.1335278,
+    "lon": -97.6422583,
+    "within_m": 10
+  },
+  "elevation": "usgs-3dep"
+}

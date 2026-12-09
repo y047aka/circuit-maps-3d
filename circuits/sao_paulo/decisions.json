@@ -1,0 +1,39 @@
+{
+  "decisions": [
+    {
+      "id": "timed-from-finish",
+      "about": "timed_from",
+      "status": "settled",
+      "judgement": "The relation lists its 25 lap ways under no role, names one way pit_lane, and tags both a start and a finish node standing 60.04 m apart along the lap, which is the offset the 2026 map prints for its Start Line; the lap is timed across finish.",
+      "rests_on": [
+        "relation 6781071's start and finish nodes",
+        "the series' 2026 circuit map's Start Line Offset"
+      ],
+      "checked_against": [
+        "the two nodes stand 60.04 m apart, against the 60.2 m the map prints"
+      ],
+      "residuals_m": [
+        -0.16
+      ]
+    },
+    {
+      "id": "timing-line-place",
+      "about": "timing_line",
+      "status": "settled",
+      "judgement": "The place is the finish node's own place in the kept answer: it checks the tagged line against nothing but itself, and is there so that a re-fetch answering a finish moved more than 10 m fails before it writes anything.",
+      "rests_on": [
+        "the kept answer's finish node"
+      ],
+      "independent_of_openstreetmap": false
+    },
+    {
+      "id": "heights",
+      "about": "elevation",
+      "status": "settled",
+      "judgement": "Its heights are the ground returns of the city's 2017 LiDAR survey, read off the tiles themselves (Elevation.Pmsp); a model of surfaces such as Copernicus GLO-30 reads grandstands and trees into the lap.",
+      "rests_on": [
+        "the city of São Paulo's 2017 LiDAR survey"
+      ]
+    }
+  ]
+}

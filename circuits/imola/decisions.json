@@ -1,0 +1,60 @@
+{
+  "decisions": [
+    {
+      "id": "no-timed-role",
+      "about": "timed_from",
+      "status": "settled",
+      "judgement": "The relation lists its 35 lap ways under no role, names one way pit_lane and tags one node start; no role names the finish line, so the lap is turned at the authored place. The start node is the map's Start Line, not its finish line: it stands 229 m after the finish line read below, against the 218 m Start Line Offset the map prints.",
+      "rests_on": [
+        "relation 9291096's members",
+        "the series' 2026 circuit map's Start Line Offset"
+      ]
+    },
+    {
+      "id": "timing-line-place",
+      "about": "timing_line",
+      "status": "settled",
+      "judgement": "The place is the series' 2026 map's finish line, which no source gives in degrees: the map, laid over the survey at 1.7 m a pixel to a median 0.4 px, draws its finish line 238 m before start along the lap, and changes its sector colour at i1 and i2 where a finish line 227 m and 221 m before start would put them; the place is the survey's point 229 m before start. From there the printed Start Line (218 m) falls 11 m before start and Pit Out (222.8 m) 6 m before it. The map draws its Start Line 290 m round, which no figure it prints agrees with. The series' sector times at the 2025 and 2026 races share their laps out as a lap timed from this place would, and not as one timed from start.",
+      "rests_on": [
+        "the series' 2026 circuit map's drawing, laid over the survey at 1.7 m a pixel",
+        "the series' sector times at the 2025 and 2026 races"
+      ],
+      "checked_against": [
+        "the drawn finish line puts the zero 238 m before start",
+        "the colour change at i1 puts it 227 m before start",
+        "the colour change at i2 puts it 221 m before start"
+      ],
+      "residuals_m": [
+        9.0,
+        -2.0,
+        -8.0
+      ],
+      "good_to_m": 10,
+      "independent_of_openstreetmap": true
+    },
+    {
+      "id": "variante-bassa-bypassed",
+      "about": "bypassed",
+      "status": "settled",
+      "judgement": "The bypassed ways are the Variante Bassa chicane. The relation lists it under no role, as it lists every way the lap does run, and the bypass runs through the two nodes the chicane joins, so no walk of the relation's ground separates the lap from the chicane without being told which is which.",
+      "rests_on": [
+        "relation 9291096's ways around the Variante Bassa"
+      ],
+      "checked_against": [
+        "the lap of the other 32 ways stands 4,904.5 m, against the published 4,909 m"
+      ],
+      "residuals_m": [
+        -4.5
+      ]
+    },
+    {
+      "id": "heights",
+      "about": "elevation",
+      "status": "settled",
+      "judgement": "Its heights are Regione Emilia-Romagna's LiDAR model at 0.5 m from its 2022 survey, which covers Imola and Faenza but not the whole region; Regione Lombardia's DTM 5x5, Monza's, stops at Lombardy.",
+      "rests_on": [
+        "Regione Emilia-Romagna's 2022 LiDAR coverage"
+      ]
+    }
+  ]
+}

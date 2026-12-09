@@ -87,7 +87,7 @@ pub mod TestUsage {
     def testGoodArgumentsReachTheRun(): Unit \ Assert =
         Assert.assertTrue(
             match Survey.arguments("cota" :: "--write" :: Nil) {
-                case Cli.Args.Parsed.Asked(asked) => asked#write and asked#circuit#word == "cota"
+                case Cli.Args.Parsed.Asked(asked) => asked#write and asked#word == "cota"
                 case _                            => false
             }
         )

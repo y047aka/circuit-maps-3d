@@ -21,6 +21,8 @@ Each circuit's inputs — the spec the geometry was laid from, and the evidence 
 | --- | --- |
 | `geometry/<word>.geojson` | **The output.** The published geometry, what a consumer loads; written by `--write`. |
 | `circuits/<word>/` | **The inputs.** Everything the survey reads for one circuit: |
+| `circuits/<word>/config.json` | its grounding in OpenStreetMap — the relation or box, the timing line's place, the height source — figures only; a directory holding one is a circuit; |
+| `circuits/<word>/decisions.json` | the judgements those figures rest on, what each was checked against and how near, and the questions still open; |
 | `circuits/<word>/spec.json` | the circuit's spec — lap length, timing lines, sectors, corners — read by hand off the series' circuit map; the survey stretches the lap to them; |
 | `circuits/<word>/overpass.json` | the Overpass answer the geometry was written from, kept by `--fetch`; |
 | `circuits/<word>/elevation.json` | the heights its places were sampled at, kept by `elevation --fetch`. |
@@ -78,8 +80,8 @@ Each module's header says what it reads and refuses; what follows is what crosse
 
 ## One pipeline, one thin config per circuit
 
-A circuit joins as a record in `src/Circuit.flix` — the relation, or a box of raceway ground where OpenStreetMap tags no relation, the member role naming the line the lap is measured from, and the timing line's published coordinates — and as a directory named by the circuit's word under `circuits/`, holding its map record (`map.json`), whose centreline is the length the surveyed line is stretched to.
-How each circuit is actually tagged is its config comment's to say.
+A circuit joins as a directory named by its word under `circuits/`, and as nothing else: its `config.json` names the relation, or a box of raceway ground where OpenStreetMap tags no relation, the member role naming the line the lap is measured from, and the timing line's published coordinates; its `spec.json` is the map's record, whose centreline is the length the surveyed line is stretched to. No code names a circuit, so a circuit's change and a change to the rules travel apart.
+How each circuit is actually tagged, and every other reading a figure rests on, is its `decisions.json`'s to say.
 A relation may list ground under no role that the lap no longer runs — Imola's bypassed Variante Bassa chicane — and `bypassed` names those ways by id, as `pit` names the pit lane's; a chain that walked the lap and the bypassed chicane both would have to split a way.
 The config's timing-line coordinates are what make a run answering the wrong role fail before it writes anything, rather than drawing every car early.
 
@@ -108,15 +110,15 @@ The frame's origin is the survey's north-west corner, so the drawing never falls
 `circuits/<word>/spec.json` is what the latest of the series' circuit maps prints, read off it by hand; the PDF stays out of the repository, since the maps are not to be redistributed, and the spec keeps the season, the date the map was issued and the circuit's full name.
 A new map replaces the spec, and the geometry is re-laid from it with `regenerate --write`.
 `Circuit.figuresOf` refuses a spec whose lines do not stand in the order a car reaches them, every one before the finish line closes the lap.
-A map gives its finish line no degrees, so where OpenStreetMap tags none at the line the authored place is read off the map's drawing laid over the survey; the config of each such circuit (Monza, Fuji, Imola, Suzuka) says how, and how near. Where the relation tags its own line, the map's Start Line Offset is its own check on the reading: the two nodes should stand that far apart along the lap, as São Paulo's tagged `start` and `finish` do at 60.04 m against the map's 60.2 m, as Barcelona's and COTA's tagged pair do at 127 against 128 and 296.6 against 297, and as the node behind Spa's lone `start` node does at 123.9 against 122.
-A lone `start` node is the map's Start Line at Spa and at Imola, where the map's drawing puts its finish line 229 m before `start` against the 218 m Start Line Offset the map prints; which of the two lines a lone `start` names is the map's drawing's to say, and the config comment records it.
+A map gives its finish line no degrees, so where OpenStreetMap tags none at the line the authored place is read off the map's drawing laid over the survey; the `timing-line-place` decision of each such circuit (Monza, Fuji, Imola, Suzuka) says how, and how near. Where the relation tags its own line, the map's Start Line Offset is its own check on the reading: the two nodes should stand that far apart along the lap, as São Paulo's tagged `start` and `finish` do at 60.04 m against the map's 60.2 m, as Barcelona's and COTA's tagged pair do at 127 against 128 and 296.6 against 297, and as the node behind Spa's lone `start` node does at 123.9 against 122.
+A lone `start` node is the map's Start Line at Spa and at Imola, where the map's drawing puts its finish line 229 m before `start` against the 218 m Start Line Offset the map prints; which of the two lines a lone `start` names is the map's drawing's to say, and the circuit's decisions record it.
 Every figure is kept twice, as `metres` and as the map printed it, because the print carries the precision the map was written to (0.01 m at Le Mans, whole metres elsewhere) and its decimal comma.
 `lengths` and `lines` hold only what the map gives a distance for, every line measured from the finish line; `drawn` names what it draws without one, and lists such as Le Mans's timing loops are kept in the map's own order.
 `sectors` and Le Mans's `zones` are the stretches the map colours, each bounded by the drawn labels its colour changes at.
 A map's figures need not agree with one another: Lap by Pits should be the centreline less the track between Pit In and Pit Out plus the pit lane, and 2026's Fuji map misses that by 9 m and Barcelona's by 5.2 m. São Paulo's 2026 map misses it by 3 m and Spa's by 48 m, and at Spa Pit In - Pit Out (386.6 m) is all but the track between its own Pit In and Pit Out lines (386.4 m); the spec keeps what the map prints either way.
 Suzuka's course guide prints its four sectors' lengths and no line's distance, and they add up to 5,808 m against the 5,807 m it prints for the lap: its lines are the sums of the lengths before them, and its fourth sector is the 1,083 m the lap leaves, not the 1,084 m printed. It prints no pit lane figure at all, so its spec carries none.
 
-**Open: where Suzuka's Sector 3 ends.** The course guide's printed lengths and its drawing disagree on where Sector 3 ends and Sector 4 begins, by some 110 m, and the spec keeps the printed lengths until race data settles it:
+**Open: where Suzuka's Sector 3 ends.** The course guide's printed lengths and its drawing disagree on where Sector 3 ends and Sector 4 begins, by some 110 m, and the spec keeps the printed lengths until race data settles it. It is kept open as `sector-3-end` in `circuits/suzuka/decisions.json`:
 
 | Source | Sector 3 ends | S3 / S4 |
 | --- | --- | --- |
@@ -124,9 +126,9 @@ Suzuka's course guide prints its four sectors' lengths and no line's distance, a
 | The sector map's Sector 3 (SPEED TRAP) line, laid over the survey | about 4,835 m | about 2,240 / 970 m |
 | The guide's words, "Umamusume 130R 200m手前": the main map's 200 m board before 130R | about 4,845 m | about 2,250 / 960 m |
 
-The sector map's other lines agree with the printed lengths (`Circuit.suzuka`), so the question is the Sector 3 line alone, and moving it moves no other line.
+The sector map's other lines agree with the printed lengths (`four-sectors` in its decisions), so the question is the Sector 3 line alone, and moving it moves no other line.
 The drawn line stands where the words put it, 200 m before 130R. At the printed 4,724 m it would stand some 320 m before 130R, further along the West Straight from the board than anything in the guide says. The printed lengths may have been measured along another line than the centreline, or the drawing and the words may be the ones out of date.
-To settle it from a race: on the West Straight a car covers 110 m in about 1.3 s at 300 km/h, so a series' published sector times say which line it times to. Read the S3 and S4 times of laps by one car alongside its speed trap or its telemetry, or set the share of the lap each sector takes against the shares the two lines would give. If the drawn line is the one timed to, `lines.intermediate3.metres` becomes that figure (keeping `sums` honest, as a line read off the drawing rather than summed), the drawing's reading is recorded here in place of this note, and `regenerate suzuka --write` re-lays the sectors.
+To settle it from a race: on the West Straight a car covers 110 m in about 1.3 s at 300 km/h, so a series' published sector times say which line it times to. Read the S3 and S4 times of laps by one car alongside its speed trap or its telemetry, or set the share of the lap each sector takes against the shares the two lines would give. If the drawn line is the one timed to, `lines.intermediate3.metres` becomes that figure (keeping `sums` honest, as a line read off the drawing rather than summed), the drawing's reading is recorded as the decision settled, in place of this note, and `regenerate suzuka --write` re-lays the sectors.
 
 ## The heights
 
@@ -171,7 +173,7 @@ The circuit is named by the URL's fragment (`#le_mans`).
 
 **A file that will not read is a failure, not an absence.** `Util/Files.flix`'s `exists` and `isDirectory`, which `Store.Reading` answers with, answer a stat that answers nothing as a failure rather than `false`: an unreadable kept answer must not read as a circuit "not surveyed yet", nor an unlistable published directory as a warning with nothing to say, both of which would exit 0. `test/check-sources.mjs` holds that shape, because no test here meets a file.
 
-**The repository's layout is said once, in `Circuit.flix`**: the input directory, the published directory and the names a circuit's directory keeps its inputs under. The warning listing kept files that answer no circuit reads those functions; a name spelled again beside a writer is a directory the warning stops calling out. `TestCircuit` holds a circuit's geometry path to its word.
+**The repository's layout is said once, in `Circuit.flix`**: the input directory, the published directory and the names a circuit's directory keeps its inputs under, `config.json` among them — the one whose presence makes a directory a circuit. The warning listing kept files that answer no circuit reads those functions; a name spelled again beside a writer is a directory the warning stops calling out. `TestCircuit` holds a circuit's geometry path to its word.
 
 **One place decides an exit code**: every command is `arguments` over its own flag table and `asking` over its readings, and `Cli.Args.comeTo` turns either into a code. A `Verdict` — the drawing moved — is the negative answer the reader came for, said on stdout at 1; `Failed` is a run that never got to answer, said on stderr.
 

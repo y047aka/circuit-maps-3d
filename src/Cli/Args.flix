@@ -2,9 +2,10 @@
 /// its own flags in its own `Setting` enum, and a command's `usage()` prints the
 /// very descriptors it parsed with.
 ///
-/// What GetOpt cannot say is said by the command whose flags they are: whether a
-/// named word answers to a circuit (`Circuit.byWord`), and whether two flags raised together answer
-/// for one run at all (`--write` against `--freeze`).
+/// What GetOpt cannot say is said by the command whose flags they are: whether two
+/// flags raised together answer for one run at all (`--write` against `--freeze`).
+/// Whether a named word answers to a circuit is a reading of the disk
+/// (`Circuit.byWord`), so it is asked when the run asks, not here.
 ///
 /// A word is three steps over two values, and the two values are this module's:
 /// `Parsed`, the arguments as far as the flag table reads them, and `Outcome`, what

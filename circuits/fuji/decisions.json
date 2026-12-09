@@ -1,0 +1,41 @@
+{
+  "decisions": [
+    {
+      "id": "box-grounding",
+      "about": "box",
+      "status": "settled",
+      "judgement": "OpenStreetMap holds no relation for this circuit: the probe of its ground answers nothing. It is surveyed from a box, every highway=raceway way the ground holds, of which one closed line is the lap; the drift course, the short circuit, the kart track and the abandoned stubs are what no line passes, and a box survey leaves them out.",
+      "rests_on": [
+        "the probe of the ground, which answers no relation"
+      ]
+    },
+    {
+      "id": "pit-way",
+      "about": "pit",
+      "status": "settled",
+      "judgement": "Of the two lines hanging off the lap, the way named Pit lane is the pit; the other is a 123 m unnamed connector.",
+      "rests_on": [
+        "the names and lengths of the two ways hanging off the lap"
+      ]
+    },
+    {
+      "id": "timing-line-place",
+      "about": "timing_line",
+      "status": "settled",
+      "judgement": "No node stands at the line, so the zero stands on the authored place alone, and a place better sourced than this one moves the drawn zero and every Fuji baseline with it. The place is the series' 2026 map's finish line, which no source gives in degrees: the map, laid over the survey, puts its finish line, start line, i1 and i2 between 59 and 99 m before the tobi/track-atlas start_finish marker the zero stood at, and the place is the survey's point 80 m before that marker.",
+      "rests_on": [
+        "the series' 2026 circuit map's drawing, laid over the survey",
+        "the tobi/track-atlas start_finish marker, as the point the readings are measured from"
+      ],
+      "checked_against": [
+        "the finish line, the start line, i1 and i2 put the line between 59 and 99 m before the marker"
+      ],
+      "residuals_m": [
+        -21.0,
+        19.0
+      ],
+      "good_to_m": 20,
+      "independent_of_openstreetmap": true
+    }
+  ]
+}

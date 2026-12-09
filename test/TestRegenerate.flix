@@ -165,7 +165,7 @@ pub mod TestRegenerate {
     /// The file the writer would lay for COTA, from the survey a kept answer
     /// draws — the same fixture `Geometry.TestWrite` lays its bytes from.
     def writtenFile(): String =
-        match Circuit.byWord("cota") {
+        match Fixture.circuit("cota") {
             case None          => ""
             case Some(circuit) => Geometry.Write.file(circuit, {lap = 5515.0, published = Some({source = "the 2026 circuit map", stretches = 1313.2 :: 2254.3 :: 1947.5 :: Nil})}, drawn())
         }
@@ -221,15 +221,23 @@ pub mod TestRegenerate {
             case Err(problem) => Assert.assertTrueWithMsg(false, "parsed: ${problem}")
             case Ok(asked) =>
                 Assert.assertTrue(asked#mode == Mode.Compare);
-                Assert.assertTrue(List.map(c -> c#word, asked#circuits) == List.map(c -> c#word, Circuit.circuits()))
-        }
+                Assert.assertEq(expected = Nil, asked#words)
+        };
+        // No word is every circuit configured, in the order their words sort.
+        let disk = Fixture.files(("circuits/ring/config.json", "{\"survey\": \"R\", \"relation\": 7, \"timed_from\": \"f\"}") :: ("circuits/oval/config.json", "{\"survey\": \"O\", \"relation\": 8, \"timed_from\": \"f\"}") :: Nil);
+        let (every, _) = Fixture.onDisk(disk, () -> Regenerate.picked(Nil));
+        Assert.assertEq(expected = Ok("oval" :: "ring" :: Nil), Result.map(List.map(c -> c#word), every));
+        let (named, _) = Fixture.onDisk(disk, () -> Regenerate.picked("ring" :: "oval" :: Nil));
+        Assert.assertEq(expected = Ok("ring" :: "oval" :: Nil), Result.map(List.map(c -> c#word), named));
+        let (unknown, _) = Fixture.onDisk(disk, () -> Regenerate.picked("ring" :: "qatar" :: Nil));
+        Assert.assertTrue(Result.isErr(unknown))
 
     @Test
     def testParseKeepsTheReadersOwnOrder(): Unit \ Assert =
         match Regenerate.parse("le_mans" :: "cota" :: Nil) {
             case Err(problem) => Assert.assertTrueWithMsg(false, "parsed: ${problem}")
             case Ok(asked) =>
-                Assert.assertTrue(List.map(c -> c#word, asked#circuits) == List#{"le_mans", "cota"})
+                Assert.assertTrue(asked#words == List#{"le_mans", "cota"})
         }
 
     /// Two flags that answer for opposite runs cannot answer for one; the words a
@@ -249,7 +257,7 @@ pub mod TestRegenerate {
             case Err(problem) => Assert.assertTrueWithMsg(false, "parsed: ${problem}")
             case Ok(asked) =>
                 Assert.assertTrue(asked#mode == Mode.Write);
-                Assert.assertTrue(List.length(asked#circuits) == 1)
+                Assert.assertTrue(List.length(asked#words) == 1)
         };
         match Regenerate.parse("cota" :: "--freeze" :: Nil) {
             case Err(problem) => Assert.assertTrueWithMsg(false, "parsed: ${problem}")
@@ -266,16 +274,11 @@ pub mod TestRegenerate {
         // Every name answered to, and the fence says nothing.
         Assert.assertTrue(Regenerate.Unlisted.detect("cota" :: "le_mans" :: Nil, "cota" :: "le_mans" :: Nil) == Nil)
 
-    /// The config spells a full path and the directory spells a name; the two
-    /// meet at the file's own name, which is what the warning must print.
+    /// The directory spells a name, and a configured word publishes the file of its own
+    /// name, which is what the warning must print.
     @Test
-    def testDrawnGeometryIsNamedAsTheConfigNamesIt(): Unit \ Assert =
-        Assert.assertTrue(
-            Regenerate.Unlisted.drawn(Circuit.circuits()) == "cota.geojson" :: "le_mans.geojson" :: "barcelona.geojson" :: "monza.geojson" :: "fuji.geojson" :: "spa.geojson" :: "sao_paulo.geojson" :: "imola.geojson" :: "suzuka.geojson" :: Nil
-        );
-        Assert.assertTrue(
-            Regenerate.Unlisted.words(Circuit.circuits()) == "cota" :: "le_mans" :: "barcelona" :: "monza" :: "fuji" :: "spa" :: "sao_paulo" :: "imola" :: "suzuka" :: Nil
-        )
+    def testDrawnGeometryIsNamedAsTheWordNamesIt(): Unit \ Assert =
+        Assert.assertTrue(Regenerate.Unlisted.drawn("cota" :: "le_mans" :: Nil) == "cota.geojson" :: "le_mans.geojson" :: Nil)
 
     /// A refusal that says what the reader asked for.
     def refused(phrase: String, asked: Result[e, a]): Bool with ToString[e] =

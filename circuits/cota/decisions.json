@@ -1,0 +1,30 @@
+{
+  "decisions": [
+    {
+      "id": "timed-from-finish",
+      "about": "timed_from",
+      "status": "settled",
+      "judgement": "The relation tags two nodes, start and finish, 297 m apart along the lap; finish is the one the lap is timed across.",
+      "rests_on": [
+        "relation 6537729's start and finish nodes",
+        "the series' 2026 circuit map's Start Line Offset"
+      ],
+      "checked_against": [
+        "the two nodes stand 296.6 m apart along the lap, against the 297 m the map prints"
+      ],
+      "residuals_m": [
+        -0.4
+      ]
+    },
+    {
+      "id": "timing-line-place",
+      "about": "timing_line",
+      "status": "settled",
+      "judgement": "The circuit's own sector map puts the finish line at the authored place, and the finish node is checked against it within 10 m.",
+      "rests_on": [
+        "the circuit's own sector map"
+      ],
+      "independent_of_openstreetmap": true
+    }
+  ]
+}

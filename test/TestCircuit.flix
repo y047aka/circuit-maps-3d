@@ -1,25 +1,51 @@
-/// The layout of this repository's own files, held to one spelling. The pipeline
-/// writes into three directories and lists two of them looking for what no config
-/// names, so the directories and the names inside them are stated once, in
-/// `Circuit.flix`; the config still authors its own geometry path, and this is where
-/// those authored paths are laid against the words that name them, and how a circuit's
-/// spec is read.
+/// The layout of this repository's own files, held to one spelling, and a circuit's
+/// config read. The pipeline writes into three directories and lists two of them looking
+/// for what no config names, so the directories and the names inside them are stated
+/// once, in `Circuit.flix`; this is where a config is read and refused, where the configs
+/// the repository keeps are held to reading, and how a circuit's spec is read.
 ///
 /// What is not tested here is the bytes a path leads to: that is the byte fence's, which
 /// reads the real files.
 pub mod TestCircuit {
 
-    /// A config's geometry file is the file a consumer reaches for: it asks
-    /// `geometry/<word>.geojson` by the circuit's word, and the
-    /// fence compares the bytes at the config's `file`. One word and two paths is a
-    /// fence over bytes nobody reads, and both stay green.
+    use Store.Reading
+
+    // ------------------------------------------------------- the configs kept here
+
+    /// Every config the repository keeps reads, under the word its directory is named
+    /// by, with its geometry served under that word; and the copies the tests lay their
+    /// fixtures under are the configs as kept. This reads the repository's own files —
+    /// reading only — since a config is data, and data a test cannot see is a circuit
+    /// only the fence would refuse.
     @Test
-    def testEveryConfigFilesItsOwnWordUnderTheServedDirectory(): Unit \ Assert =
-        foreach (circuit <- Circuit.circuits())
-            Assert.assertTrueWithMsg(
-                circuit#file == "${Circuit.servedDir()}/${circuit#word}${Geometry.extension()}",
-                "${circuit#word}: its geometry is served at ${circuit#file}, not under its own word"
-            )
+    def testEveryKeptConfigReads(): Unit \ { Assert, IO } =
+        match Store.runReadingWithIO(() -> Circuit.circuits()) {
+            case Err(problem) => Assert.assertTrueWithMsg(false, problem)
+            case Ok(circuits) =>
+                Assert.assertTrue(not List.isEmpty(circuits));
+                foreach (circuit <- circuits) {
+                    Assert.assertEq(expected = "${Circuit.servedDir()}/${circuit#word}${Geometry.extension()}", circuit#file);
+                    Assert.assertTrue(Circuit.isWord(circuit#word))
+                };
+                foreach (word <- "cota" :: "le_mans" :: Nil)
+                    Assert.assertTrueWithMsg(
+                        Option.map(shape, Fixture.circuit(word)) == Option.map(shape, List.find(c -> c#word == word, circuits)),
+                        "${word}: the tests' copy of its config is not the config kept"
+                    )
+        }
+
+    /// A circuit as values a comparison can hold: every field it is configured with.
+    def shape(c: Circuit.Circuit): (String, String, Option[Int64], Option[(Float64, Float64, Float64, Float64)], Option[List[Int64]], Option[List[Int64]], Option[List[(Float64, Float64)]], String, Option[(Float64, Float64, Option[Float64])], Option[String], String) =
+        (
+            c#word, c#survey, c#relation,
+            Option.map(b -> (b#south, b#west, b#north, b#east), c#box),
+            c#pit, c#bypassed,
+            Option.map(List.map(p -> (p#lat, p#lon)), c#decks),
+            c#timedFrom,
+            Option.map(l -> (l#place#lat, l#place#lon, l#within), c#timingLine),
+            Option.map(Elevation.nameOf, c#elevation),
+            c#file
+        )
 
     /// The warning that calls out a directory no circuit answers to looks for
     /// `keptNames` in a directory and prints paths under `inputDir`; the evidence
@@ -28,59 +54,110 @@ pub mod TestCircuit {
     /// directory the warning stops calling out.
     @Test
     def testTheWarningLooksForTheFilesTheBuildersWrite(): Unit \ Assert =
-        foreach (circuit <- Circuit.circuits()) {
-            Assert.assertTrue(
-                List.memberOf(Circuit.lastPart(Circuit.keptAnswer(circuit)), Circuit.keptNames())
-            );
-            Assert.assertTrue(
-                String.startsWith({prefix = "${Circuit.inputDir()}/${circuit#word}/"}, Circuit.keptAnswer(circuit))
-            );
-            Assert.assertTrue(
-                Circuit.specOf(circuit) == "${Circuit.inputDir()}/${circuit#word}/${Circuit.specName()}"
-            );
-            Assert.assertTrue(
-                List.memberOf(Circuit.lastPart(Circuit.specOf(circuit)), Circuit.keptNames())
-            )
+        foreach (circuit <- Option.toList(Fixture.circuit("cota"))) {
+            Assert.assertTrue(List.memberOf(Circuit.lastPart(Circuit.keptAnswer(circuit)), Circuit.keptNames()));
+            Assert.assertTrue(Circuit.keptAnswer(circuit) == Circuit.keptAnswerOf(circuit#word));
+            Assert.assertTrue(Circuit.specOf(circuit) == "${Circuit.inputDir()}/cota/${Circuit.specName()}");
+            Assert.assertTrue(Circuit.configOfWord(circuit#word) == "${Circuit.inputDir()}/cota/${Circuit.configName()}");
+            Assert.assertTrue(List.memberOf(Circuit.configName(), Circuit.keptNames()));
+            Assert.assertTrue(List.memberOf(Circuit.decisionsName(), Circuit.keptNames()))
         }
 
-    /// Kept evidence and served bytes stand apart: the answer is never served, and no served file is kept evidence. A name shared between the
-    /// two is a fence reading its own evidence as the drawing, or a warning calling a
-    /// served file an unmapped circuit.
+    /// Kept evidence and served bytes stand apart: no kept name is a served file's.
     @Test
     def testKeptEvidenceIsNamedApartFromWhatIsServed(): Unit \ Assert =
-        let served = List.map(circuit -> Circuit.lastPart(circuit#file), Circuit.circuits());
-        Assert.assertTrue(List.isEmpty(List.filter(name -> List.memberOf(name, served), Circuit.keptNames())))
+        Assert.assertTrue(List.forAll(name -> not String.endsWith({suffix = Geometry.extension()}, name), Circuit.keptNames()))
 
-    /// The words the configs are authored for are the words a run can name, which is
-    /// what `Regenerate` walks and what a wrong one is refused by. A config whose word
-    /// answers to no word — a duplicate, say — is a circuit the fence never reaches.
+    // ------------------------------------------------------------- a config, read
+
+    def config(fields: String): Result[String, Circuit.Circuit] =
+        Circuit.configOf("ring", "{\"survey\": \"The Ring\", ${fields}}")
+
+    def refusedWith(phrase: String, read: Result[String, a]): Bool =
+        match read {
+            case Err(problem) => String.contains({substr = phrase}, problem)
+            case Ok(_)        => false
+        }
+
     @Test
-    def testEveryCircuitAnswersToItsOwnWord(): Unit \ Assert =
-        foreach (circuit <- Circuit.circuits())
-            Assert.assertTrue(
-                Option.map(found -> found#word, Circuit.byWord(circuit#word)) == Some(circuit#word)
-            );
-        Assert.assertTrue(
-            List.length(Circuit.circuits()) == List.length(List.map(c -> c#word, Circuit.circuits()) |> List.distinct)
+    def testAConfigIsReadUnderItsDirectorysWord(): Unit \ Assert =
+        match config("\"relation\": 7, \"timed_from\": \"finish\", \"elevation\": \"gsi-dem\", \"timing_line\": {\"lat\": 30.5, \"lon\": -97.25}") {
+            case Err(problem) => Assert.assertTrueWithMsg(false, problem)
+            case Ok(ring) =>
+                Assert.assertEq(expected = "ring", ring#word);
+                Assert.assertEq(expected = "geometry/ring.geojson", ring#file);
+                Assert.assertEq(expected = Some(7i64), ring#relation);
+                Assert.assertEq(expected = "finish", ring#timedFrom);
+                Assert.assertEq(expected = Some("gsi-dem"), Option.map(Elevation.nameOf, ring#elevation));
+                Assert.assertEq(expected = Some((30.5, -97.25, None)), Option.map(l -> (l#place#lat, l#place#lon, l#within), ring#timingLine))
+        }
+
+    /// Exactly one grounding, and what each grounding takes: a reader dispatching on one
+    /// of a pair would resolve a config authoring both, or neither, its own way.
+    @Test
+    def testAConfigIsGroundedOnceAndTakesWhatItsGroundingTakes(): Unit \ Assert = {
+        let box = "\"box\": {\"south\": 1, \"west\": 2, \"north\": 3, \"east\": 4}";
+        let line = "\"timing_line\": {\"lat\": 2, \"lon\": 3}";
+        Assert.assertTrue(refusedWith("a relation and a box", config("\"relation\": 7, ${box}, ${line}")));
+        Assert.assertTrue(refusedWith("neither a relation nor a box", config(line)));
+        Assert.assertTrue(refusedWith("a box and no timing_line", config(box)));
+        Assert.assertTrue(refusedWith("no timed_from and no timing_line", config("\"relation\": 7")));
+        Assert.assertTrue(refusedWith("a pit beside a relation", config("\"relation\": 7, \"timed_from\": \"finish\", \"pit\": [1]")));
+        Assert.assertTrue(refusedWith("beside a box", config("${box}, ${line}, \"bypassed\": [1]")));
+        Assert.assertTrue(Result.isOk(config("${box}, ${line}, \"pit\": [1]")))
+    }
+
+    /// A name misspelled is a field the survey would go without, so it is refused, as is
+    /// a value of the wrong kind and a source no one samples.
+    @Test
+    def testAConfigRefusesWhatItCannotRead(): Unit \ Assert = {
+        let timed = "\"relation\": 7, \"timed_from\": \"finish\"";
+        Assert.assertTrue(refusedWith("timing-line, which configures nothing", config("${timed}, \"timing-line\": {}")));
+        Assert.assertTrue(refusedWith("relation is not a whole id", Circuit.configOf("ring", "{\"survey\": \"x\", \"relation\": 7.5, \"timed_from\": \"f\"}")));
+        Assert.assertTrue(refusedWith("names copernicus, which is no height source", config("${timed}, \"elevation\": \"copernicus\"")));
+        Assert.assertTrue(refusedWith("timing_line gives no lon", config("${timed}, \"timing_line\": {\"lat\": 1}")));
+        Assert.assertTrue(refusedWith("timing_line names height", config("${timed}, \"timing_line\": {\"lat\": 1, \"lon\": 2, \"height\": 3}")));
+        Assert.assertTrue(refusedWith("names no survey", Circuit.configOf("ring", "{${timed}}")));
+        Assert.assertTrue(refusedWith("is no JSON", Circuit.configOf("ring", "{")));
+        Assert.assertTrue(refusedWith("does not open north-east", config("\"box\": {\"south\": 3, \"west\": 2, \"north\": 1, \"east\": 4}, \"timing_line\": {\"lat\": 2, \"lon\": 3}")))
+    }
+
+    // --------------------------------------------------- the circuits, off a disk
+
+    /// A disk holding two configured circuits, and a directory of kept files with none.
+    def disk(): Map[String, String] =
+        Fixture.files(
+            ("circuits/ring/config.json", "{\"survey\": \"The Ring\", \"relation\": 7, \"timed_from\": \"finish\"}")
+                :: ("circuits/oval/config.json", "{\"survey\": \"The Oval\", \"relation\": 8, \"timed_from\": \"finish\"}")
+                :: ("circuits/stray/spec.json", "{}")
+                :: Nil
         )
 
-    /// Exactly one grounding, and a box's two extras come with it: the readers each
-    /// dispatch on one of the pair, and a config authoring both or neither is an
-    /// ambiguity those readers each resolve a different way. A box names no member to
-    /// time from, so its `timingLine` is the only thing its zero can stand on.
+    /// The circuits are the directories that hold a config, sorted; a word no config
+    /// answers to is refused with the words that do, and a word spelled as a path is no
+    /// word at all.
     @Test
-    def testEveryCircuitAuthorsExactlyOneGrounding(): Unit \ Assert =
-        foreach (circuit <- Circuit.circuits()) {
-            let grounded = match (circuit#relation, circuit#box) {
-                case (Some(_), None) => true
-                case (None, Some(_)) => Option.nonEmpty(circuit#timingLine)
-                case _               => false
-            };
-            Assert.assertTrueWithMsg(
-                grounded,
-                "${circuit#word}: relation and box are not exactly one, or a box authors no line"
-            )
+    def testTheCircuitsAreTheDirectoriesThatHoldAConfig(): Unit \ Assert = {
+        let (words, _) = Fixture.onDisk(disk(), () -> Circuit.words());
+        Assert.assertEq(expected = Ok("oval" :: "ring" :: Nil), words);
+        let (ring, _) = Fixture.onDisk(disk(), () -> Circuit.byWord("ring"));
+        Assert.assertEq(expected = Ok(Some(7i64)), Result.map(c -> c#relation, ring));
+        let (stray, _) = Fixture.onDisk(disk(), () -> Circuit.byWord("stray"));
+        Assert.assertEq(expected = Err("no circuit is surveyed under 'stray': known are oval, ring"), Result.map(c -> c#word, stray));
+        let (climbing, _) = Fixture.onDisk(disk(), () -> Circuit.byWord("../ring"));
+        Assert.assertTrue(Result.isErr(climbing))
+    }
+
+    /// A config that will not read fails the walk over every circuit, and names its file.
+    @Test
+    def testAConfigThatWillNotReadFailsTheWalk(): Unit \ Assert = {
+        let broken = Map.insert("circuits/oval/config.json", "{\"survey\": \"The Oval\"}", disk());
+        let (walked, _) = Fixture.onDisk(broken, () -> Circuit.circuits());
+        match walked {
+            case Err(problem) => Assert.assertTrue(String.startsWith({prefix = "circuits/oval/config.json: "}, problem))
+            case Ok(_)        => Assert.assertTrueWithMsg(false, "a broken config was walked past")
         }
+    }
 
     /// A record as an F1-style map gives it: the centreline, and the two intermediate lines.
     def record(lines: String): String =

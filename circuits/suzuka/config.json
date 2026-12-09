@@ -1,0 +1,16 @@
+{
+  "survey": "The Suzuka Circuit",
+  "relation": 284570,
+  "timing_line": {
+    "lat": 34.845075,
+    "lon": 136.538549,
+    "within_m": 25
+  },
+  "decks": [
+    {
+      "lat": 34.844974,
+      "lon": 136.534854
+    }
+  ],
+  "elevation": "gsi-dem"
+}

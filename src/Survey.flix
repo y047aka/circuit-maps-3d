@@ -1222,13 +1222,25 @@ pub mod Survey {
         json    = Bool
     }
 
-    pub def parse(args: List[String]): Result[ArgsError, Request] =
+    /// The arguments as given: the word, and the answer it is surveyed from, named or
+    /// where the word's directory keeps it. Which circuit the word answers to is a reading
+    /// of the circuits' configs, and is the run's (`resolved`).
+    pub type alias Named = {
+        word    = String,
+        answer  = String,
+        named   = Bool,
+        fetch   = Bool,
+        write   = Bool,
+        json    = Bool
+    }
+
+    pub def parse(args: List[String]): Result[ArgsError, Named] =
         match Cli.Args.scan(optionDescrs(), args) {
             case Err(problem) => Err(problem)
             case Ok(scanned)  => completed(scanned)
         }
 
-    def completed(scanned: Cli.Args.Scanned[Setting]): Result[ArgsError, Request] =
+    def completed(scanned: Cli.Args.Scanned[Setting]): Result[ArgsError, Named] =
         complete(
             scanned#words,
             Cli.Args.lastNamed(answerNamed, scanned#options),
@@ -1274,7 +1286,7 @@ pub mod Survey {
     /// and a survey that read it as a path would report a file that cannot be
     /// opened rather than an argument it was not given. GetOpt hands the argument
     /// over as it came; it is the completing that refuses one.
-    def complete(named: List[String], answer: Option[String], fetch: Bool, write: Bool, json: Bool): Result[ArgsError, Request] =
+    def complete(named: List[String], answer: Option[String], fetch: Bool, write: Bool, json: Bool): Result[ArgsError, Named] =
         match answer {
             case Some(path) if Cli.Args.isFlag(path) =>
                 Err(ArgsError.ParseErrors("--answer names no file to read" :: Nil))
@@ -1282,18 +1294,14 @@ pub mod Survey {
                 match named {
                     case Nil => Err(ArgsError.ParseErrors("survey reads one circuit." :: Nil))
                     case one :: _ =>
-                        match Circuit.byWord(one) {
-                            case None => Err(ArgsError.ParseErrors(Circuit.unknown(one) :: Nil))
-                            case Some(circuit) =>
-                                Ok({
-                                    circuit = circuit,
-                                    answer = answer |> Option.getWithDefault(Circuit.keptAnswer(circuit)),
-                                    named = Option.nonEmpty(answer),
-                                    fetch = fetch,
-                                    write = write,
-                                    json = json
-                                })
-                        }
+                        Ok({
+                            word = one,
+                            answer = answer |> Option.getWithDefault(Circuit.keptAnswerOf(one)),
+                            named = Option.nonEmpty(answer),
+                            fetch = fetch,
+                            write = write,
+                            json = json
+                        })
                 }
         }
 
@@ -1325,12 +1333,22 @@ pub mod Survey {
     /// out of the flag table, and everything else by the readings below — an answer
     /// that is not there, a survey that would not chain, a file that would not write.
     pub def exitCode(args: List[String]): Int32 \ { Store.Reading, Store.Keeping, Store.Publishing, OpenStreetMap, Console } =
-        Cli.Args.comeTo(arguments(args), asking)
+        Cli.Args.comeTo(arguments(args), resolved)
 
     /// The arguments as far as the flag table reads them, before this module asks
     /// which circuit a word answers to.
-    pub def arguments(args: List[String]): Cli.Args.Parsed[Request] =
+    pub def arguments(args: List[String]): Cli.Args.Parsed[Named] =
         Cli.Args.prepare(optionDescrs(), usage(), isHelp, completed, args)
+
+    /// The word read as the circuit its config configures, and asked. A word no config
+    /// answers to is a run that never got to an answer.
+    def resolved(named: Named): Outcome \ { Store.Reading, Store.Keeping, Store.Publishing, OpenStreetMap, Console } =
+        match Circuit.byWord(named#word) {
+            case Err(problem) =>
+                if (named#json) Cli.Json.failed(problem, ("word", Cli.Json.text(named#word)) :: Nil) else Outcome.Failed(problem)
+            case Ok(circuit) =>
+                asking({circuit = circuit, answer = named#answer, named = named#named, fetch = named#fetch, write = named#write, json = named#json})
+        }
 
     /// The asking: the answer read — from a runner, from the file `--answer` names,
     /// or from the answer the circuit keeps — surveyed once, kept where a runner gave
