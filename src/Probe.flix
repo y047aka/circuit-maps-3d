@@ -28,7 +28,8 @@ pub mod Probe {
     /// How far round each centre to look, and the places to look round.
     pub type alias Request = {
         radius = Float64,
-        places = List[String]
+        places = List[String],
+        json   = Bool
     }
 
     /// How far a centre is widened by default: 5 km, which holds the Grand Prix
@@ -41,6 +42,7 @@ pub mod Probe {
 
     enum Setting with Eq {
         case Help
+        case Json
         case Radius(String)
     }
 
@@ -51,7 +53,8 @@ pub mod Probe {
             optionNames   = "radius" :: Nil,
             argDescriptor = ArgDescr.ReqArg(km -> Some(Setting.Radius(km)), "KM"),
             explanation   = "how far round each named centre to look\n(default ${defaultRadius()} km)"
-        } :: Nil
+        } ::
+        Cli.Args.jsonDescr(Setting.Json) :: Nil
 
     def isHelp(setting: Setting): Bool =
         setting == Setting.Help
@@ -63,15 +66,15 @@ pub mod Probe {
         }
 
     def completed(scanned: Cli.Args.Scanned[Setting]): Result[ArgsError, Request] =
-        complete(scanned#options, scanned#words)
+        complete(scanned#options, scanned#words, List.memberOf(Setting.Json, scanned#options))
 
-    def complete(settings: List[Setting], places: List[String]): Result[ArgsError, Request] =
+    def complete(settings: List[Setting], places: List[String], json: Bool): Result[ArgsError, Request] =
         match radiusOf(settings) {
             case Err(problem) => Err(problem)
             case Ok(radius)   =>
                 match places {
                     case Nil   => Err(ArgsError.ParseErrors(placesWanted() :: Nil))
-                    case named => Ok({ radius = radius, places = named })
+                    case named => Ok({ radius = radius, places = named, json = json })
                 }
         }
 
@@ -105,7 +108,7 @@ pub mod Probe {
 
     pub def usage(): String =
         Util.GetOpt.usageInfo(
-            "usage: nix run .#geometry -- probe <lat>,<lon> [...] [--radius <km>], or <south>,<west>,<north>,<east> [...]",
+            "usage: nix run .#geometry -- probe <lat>,<lon> [...] [--radius <km>] [--json], or <south>,<west>,<north>,<east> [...]",
             optionDescrs()
         )
 
@@ -121,66 +124,193 @@ pub mod Probe {
     pub def arguments(args: List[String]): Cli.Args.Parsed[Request] =
         Cli.Args.prepare(optionDescrs(), usage(), isHelp, completed, args)
 
-    /// Every place named, probed in turn. The first question no runner answers ends
-    /// the run: the next place would be refused for the same reason.
+    /// Every place named, probed in turn, and said: as sentences, each place as soon as
+    /// it is probed, or with `--json` as one document once every place is. The first
+    /// question no runner answers ends the run: the next place would be refused for the
+    /// same reason.
     pub def asking(request: Request): Outcome \ { Console, OpenStreetMap } =
-        request#places
-            |> Result.traverse(probePlace(request#radius))
-            |> Result.map(_ -> Outcome.Done(Nil))
-            |> Cli.Args.outcomeOf
+        match probedAll(request#radius, request#places, shown(request#json), Nil) {
+            case Ok(probed) =>
+                if (request#json) Cli.Json.answered(false, document(request, probed)) else Outcome.Done(Nil)
+            case Err((problem, probed)) =>
+                if (request#json)
+                    Cli.Json.failed(problem, ("radius_km", Cli.Json.spelled(request#radius)) :: ("places", Cli.Json.list(placeJson, probed)) :: Nil)
+                else
+                    Outcome.Failed(problem)
+        }
 
-    /// One place: the box it opens to, the relations the box holds, and each of
-    /// those described and -- if its tags could name a circuit -- measured.
-    def probePlace(radius: Float64, place: String): Result[String, Unit] \ { Console, OpenStreetMap } =
-        match forM(
+    /// A place probed, printed at once as sentences; under `--json` nothing is printed
+    /// until the document is whole.
+    def shown(json: Bool, probed: Probed): Unit \ Console =
+        if (json) () else foreach (line <- spokenOf(probed)) Console.println(line)
+
+    /// One place probed: the box it opened to, and what each relation the box holds
+    /// came to.
+    pub type alias Probed = {
+        place     = String,
+        box       = Candidates.Box,
+        relations = List[Seen]
+    }
+
+    pub type alias Seen = {
+        relation = Element,
+        came     = Came
+    }
+
+    /// What a relation came to: left alone for its tags or for the limit, or asked for
+    /// its ways and measured — or not, where the answer for them would not read.
+    pub enum Came {
+        case NotACircuit
+        case OverLimit
+        case Measured(Candidates.Measured)
+        case Unmeasured(String)
+    }
+
+    /// The places in turn, each shown once it is probed. A failure carries the places
+    /// probed before it.
+    def probedAll(
+        radius: Float64,
+        places: List[String],
+        show: Probed -> Unit \ ef,
+        done: List[Probed]
+    ): Result[(String, List[Probed]), List[Probed]] \ { ef, OpenStreetMap } =
+        match places {
+            case Nil => Ok(List.reverse(done))
+            case place :: rest =>
+                match probePlace(radius, place) {
+                    case Err(problem) => Err((problem, List.reverse(done)))
+                    case Ok(probed) =>
+                        show(probed);
+                        probedAll(radius, rest, show, probed :: done)
+                }
+        }
+
+    /// One place: the box it opens to, the relations the box holds, and each of those
+    /// that could name a circuit asked again for its ways and measured.
+    def probePlace(radius: Float64, place: String): Result[String, Probed] \ OpenStreetMap =
+        forM(
             box   <- bboxOf(place, radius);
             found <- Overpass.read(Overpass.Query.candidates(bounds(box)))
-        ) yield (box, found) {
-            case Err(problem) => Err(problem)
-            case Ok((box, found)) =>
-                Console.println("\n== ${place} (bbox ${bounds(box)})");
-                if (List.isEmpty(found#elements))
-                    Console.println(untagged())
-                else
-                    describeEach(found#elements);
-                Ok(())
-        }
+        ) yield {place = place, box = box, relations = seenAll(found#elements)}
 
     /// What a box holding nothing tagged as a circuit means, which is either an
     /// answer about the box or one about OpenStreetMap.
     def untagged(): String =
         "  nothing tagged as a circuit, a motor-sport route or a raceway here. Either the box misses the circuit -- widen it -- or OpenStreetMap holds the ground untagged, and this pipeline, which chains a relation's ways, has nothing to start from."
 
-    /// Each candidate relation the answer names, described; the ones whose tags
-    /// could name a circuit are asked again for their ways and measured. A candidate
-    /// whose ways come back wrong is reported and the reading goes on.
-    def describeEach(elements: List[Element]): Unit \ { Console, OpenStreetMap } =
-        let _probed = List.foldLeft((count, element) -> describeOne(probeLimit(), count, element), 0, elements);
-        ()
-
-    def describeOne(limit: Int32, probed: Int32, element: Element): Int32 \ { Console, OpenStreetMap } =
-        Console.println("  relation ${element#id}  ${describe(element#tags)}");
-        if (not looksLikeACircuit(element#tags)) {
-            Console.println("      not probed: tagged as neither a circuit, a motor-sport route nor a raceway");
-            probed
-        } else if (probed >= limit) {
-            Console.println("      not probed: the limit of probed candidates is used up");
-            probed
-        } else {
-            match measured(element) {
-                case Ok(line)    => Console.println("      ${line}")
-                case Err(problem) => Console.println("      probing failed: ${problem}")
+    /// Each candidate relation the answer names; the ones whose tags could name a
+    /// circuit are asked again for their ways and measured, up to the limit. A
+    /// candidate whose ways come back wrong is reported and the reading goes on.
+    def seenAll(elements: List[Element]): List[Seen] \ OpenStreetMap =
+        let (_, seen) = List.foldLeft((held, element) -> {
+            let (probed, said) = held;
+            let came = cameTo(probeLimit(), probed, element);
+            let counted = match came {
+                case Came.Measured(_)   => probed + 1
+                case Came.Unmeasured(_) => probed + 1
+                case _                  => probed
             };
-            probed + 1
-        }
+            (counted, {relation = element, came = came} :: said)
+        }, (0, Nil), elements);
+        List.reverse(seen)
+
+    def cameTo(limit: Int32, probed: Int32, element: Element): Came \ OpenStreetMap =
+        if (not looksLikeACircuit(element#tags))
+            Came.NotACircuit
+        else if (probed >= limit)
+            Came.OverLimit
+        else
+            match measured(element) {
+                case Ok(read)     => Came.Measured(read)
+                case Err(problem) => Came.Unmeasured(problem)
+            }
 
     /// The relation's ways, asked for and measured: the asking is here, the reading
-    /// of the answer is `Candidates.measure`'s, and this is the sentence the measure
-    /// is printed in.
-    def measured(element: Element): Result[String, String] \ OpenStreetMap =
+    /// of the answer is `Candidates.measure`'s.
+    def measured(element: Element): Result[String, Candidates.Measured] \ OpenStreetMap =
         Overpass.read(Overpass.Query.ways(element#id))
             |> Result.flatMap(answer -> measure(answer#elements, element#id))
-            |> Result.map(spelled)
+
+    // ------------------------------------------------------------------ the saying
+
+    /// A place as the sentences print it: the box, then each relation and what it came to.
+    def spokenOf(probed: Probed): List[String] =
+        "" :: List.append(headerOf(probed), linesOf(probed))
+
+    def headerOf(probed: Probed): List[String] =
+        "== ${probed#place} (bbox ${bounds(probed#box)})" :: Nil
+
+    def linesOf(probed: Probed): List[String] =
+        match probed#relations {
+            case Nil  => untagged() :: Nil
+            case seen => List.flatMap(seenLines, seen)
+        }
+
+    def seenLines(seen: Seen): List[String] =
+        "  relation ${seen#relation#id}  ${describe(seen#relation#tags)}" :: (cameLine(seen#came) :: Nil)
+
+    def cameLine(came: Came): String =
+        match came {
+            case Came.NotACircuit      => "      not probed: tagged as neither a circuit, a motor-sport route nor a raceway"
+            case Came.OverLimit        => "      not probed: the limit of probed candidates is used up"
+            case Came.Measured(read)   => "      ${spelled(read)}"
+            case Came.Unmeasured(why)  => "      probing failed: ${why}"
+        }
+
+    /// The probe as one document: the radius, and each place with the relations its
+    /// box holds, their tags whole and their ways measured.
+    def document(request: Request, probed: List[Probed]): Util.Json.Json =
+        Cli.Json.object(
+            ("radius_km", Cli.Json.spelled(request#radius))
+            :: ("places", Cli.Json.list(placeJson, probed))
+            :: Nil
+        )
+
+    def placeJson(probed: Probed): Util.Json.Json =
+        Cli.Json.object(
+            ("place", Cli.Json.text(probed#place))
+            :: ("bbox", Cli.Json.object(
+                ("south", Cli.Json.degrees(probed#box#s)) :: ("west", Cli.Json.degrees(probed#box#w))
+                :: ("north", Cli.Json.degrees(probed#box#n)) :: ("east", Cli.Json.degrees(probed#box#e)) :: Nil))
+            :: ("relations", Cli.Json.list(seenJson, probed#relations))
+            :: ("said", Cli.Json.texts(List.append(headerOf(probed), linesOf(probed))))
+            :: Nil
+        )
+
+    def seenJson(seen: Seen): Util.Json.Json = {
+        let tags = seen#relation#tags |> Map.toList |> List.map(pair -> match pair { case (k, v) => (k, Cli.Json.text(v)) });
+        let (probed, more) = match seen#came {
+            case Came.NotACircuit     => ("not_a_circuit", Nil)
+            case Came.OverLimit       => ("over_limit", Nil)
+            case Came.Measured(read)  => ("measured", ("measured", measuredJson(read)) :: Nil)
+            case Came.Unmeasured(why) => ("failed", ("problem", Cli.Json.text(why)) :: Nil)
+        };
+        Cli.Json.object(
+            ("id", Cli.Json.id(seen#relation#id))
+            :: ("tags", Cli.Json.object(tags))
+            :: ("probed", Cli.Json.text(probed))
+            :: more
+        )
+    }
+
+    /// What a relation measures to: the lap chained from its unroled ways, the pit, and
+    /// every role it carries ways under, in whole metres as the sentence prints them.
+    def measuredJson(read: Candidates.Measured): Util.Json.Json =
+        Cli.Json.object(
+            ("lap", tallyJson(read#lap))
+            :: ("pit", Cli.Json.maybe(tallyJson, read#pit))
+            :: ("roles", Cli.Json.list(tallyJson, read#roles))
+            :: ("node_roles", Cli.Json.texts(read#nodeRoles))
+            :: Nil
+        )
+
+    def tallyJson(entry: Candidates.Tally): Util.Json.Json =
+        Cli.Json.object(
+            ("role", Cli.Json.text(entry#role))
+            :: ("ways", Cli.Json.count(entry#ways))
+            :: ("metres", Cli.Json.metres(0, entry#metres))
+            :: Nil
+        )
 
     /// What a relation measures to, in the one line the probe prints beside its id.
     /// The role a lap is chained from prints as `(none)`, since the empty string is
