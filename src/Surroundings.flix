@@ -6,9 +6,8 @@
 ///     nix run .#geometry -- surroundings <circuit> --fetch [--answer <overpass.json>] [--write]
 ///     nix run .#geometry -- surroundings <circuit> --answer <overpass.json> [--write]
 ///
-/// The box is the published geometry's: its lap's extent, widened by
-/// `Surroundings.Lay.margin` (`extentOf`). So the geometry is laid first, and the
-/// surroundings are asked of what it publishes.
+/// The box is the published geometry's (`Surroundings.Lay.extentOf`), so the geometry is
+/// laid first.
 ///
 /// No answer is kept beside a circuit for these. An answer of every way round Le Mans is
 /// some 6 MB of tags no drawing reads, and the surroundings are not fenced to the byte as
@@ -17,11 +16,6 @@
 /// held instead, with no network, is that each published file reads as the profile
 /// (`Surroundings.File.read`) and still covers the box its geometry asks for: a lap
 /// re-surveyed beyond its old extent is a lap drawn over ground nobody asked for.
-///
-/// `--fetch` asks now and answers whether the published file is what OpenStreetMap
-/// answers today; `--write` lays the file down. `--answer` names an answer to lay from
-/// instead of asking — one fetched by hand from a runner `Overpass.runners` does not walk
-/// — or, beside `--fetch`, where to keep the answer the runner gave, for reading.
 pub mod Surroundings {
 
     use Circuit.Circuit
@@ -171,8 +165,7 @@ pub mod Surroundings {
             box     <- Surroundings.Lay.extentOf(line#coords, frame) |> Result.mapErr(problem -> CliError.Reading("${circuit#file}: ${problem}"))
         ) yield box
 
-    /// The parallel the geometry's frame scales east and west at, which the box is
-    /// widened at too, so its 500 m are the drawing's 500 m.
+    /// The parallel the geometry's frame scales east and west at.
     def parallelOf(name: String, spelled: String): Result[String, Float64] =
         match Util.Json.parse(spelled) {
             case Err(problem) => Err("${name}: ${problem}")

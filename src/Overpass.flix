@@ -23,8 +23,9 @@ pub mod Overpass {
 
     /// Each runner, in the order a run walks them. The first answers slowly when
     /// everyone else does too; the second answers the same query off another machine,
-    /// behind which stand databases some months apart; the third, VK's mirror, answered
-    /// the surroundings' larger boxes when neither of the others would.
+    /// behind which stand databases some months apart, so its answers can be stamped
+    /// months before the others'; the third, VK's mirror, answers the larger boxes when
+    /// neither of the others will.
     pub def runners(): List[String] =
         "https://overpass-api.de/api/interpreter" ::
         "https://overpass.kumi.systems/api/interpreter" ::

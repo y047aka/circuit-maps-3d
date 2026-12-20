@@ -87,7 +87,7 @@ Then ask for the ground round the lap, which is asked of the box the geometry ju
 nix run .#geometry -- surroundings <word> --fetch --write
 ```
 
-writes `surroundings/<word>.json` and keeps no answer. When no runner answers, fetch the same question by hand from any Overpass runner and lay from it with `--answer <file> --write`; the README's surroundings section spells the question and the box.
+writes `surroundings/<word>.json`; when no runner answers, README's "The surroundings" says how to lay from an answer fetched by hand.
 Commit it beside the geometry.
 
 ## 5. The lists that name every circuit
@@ -118,12 +118,11 @@ Then release (tag) the change, and draw it consumer-side: in elm-motorsport-anal
 2. `nix run .#geometry -- regenerate <word> --write` re-lays the geometry on the new lap and stretches; commit both files together. A spec changed alone is a geometry whose lap and sectors no longer match it, and the fence fails.
 3. `nix run .#fence`.
 
-A survey re-fetched for any reason can move the lap's extent: the fence's `surroundings` then names the circuit whose file was asked of another box, and `surroundings <word> --fetch --write` asks again. To refresh the surroundings alone, as OpenStreetMap moves on, run the same for each circuit; `surroundings <word> --fetch` first answers whether anything moved.
+A survey re-fetched for any reason can move the lap's extent: the fence's `surroundings` then names the circuit whose file was asked of another box, and `surroundings <word> --fetch --write` asks again.
 
 ## Hazards
 
 - **An Overpass proxy answers a timed-out request as 200 with an HTML page.** `Service.answered` is the one reading of what a service answered with; never add a second reading that asks only the status.
 - **An unreadable file is a failure, not an absence.** New file-reading branches via `Util/Files`' `exists`/`isDirectory` or reports via `Cli/Errors`; a discarded `Err(_)` fails `check-sources.mjs`.
 - **The geometry files carry the ODbL attribution** in their own properties — keep the writer's `claims` list and the fence's exemption list answering to `TestRegenerate` if a property is added.
-- **A surroundings file carries the ODbL attribution** at its top (`attribution`, `license`), and the reading refuses one without it; keep both if the profile grows.
 - **A survey that moves an existing circuit's bytes is its own change**: every consumer drawing on those degrees moves with it, and the move is measured in metres by `diff`.

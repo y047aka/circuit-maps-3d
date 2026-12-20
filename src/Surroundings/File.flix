@@ -1,30 +1,9 @@
-/// A circuit's surroundings as the bytes a consumer reads, written and read back.
+/// A circuit's surroundings as the bytes a consumer reads, written and read back. The
+/// profile is README's "The surroundings profile", the shape elm-motorsport-analysis's
+/// reading takes; `read` refuses what it forbids.
 ///
-/// The profile is the one elm-motorsport-analysis's reading takes, and what it requires
-/// is kept as it is:
-///
-///     {
-///       "attribution": "© OpenStreetMap contributors",
-///       "license": "ODbL",
-///       "surveyedAt": "<the answer's osm3s.timestamp_osm_base>",
-///       "extent": {"south": …, "west": …, "north": …, "east": …},
-///       "areas": [ {"kind": "building" | "parking" | "water", "ring": [[lon, lat], …]}, … ],
-///       "lines": [ {"kind": "major" | "minor", "line": [[lon, lat], …]}, … ]
-///     }
-///
-/// `areas`, `lines` and `attribution` are what that reading asks for, and a kind it does
-/// not know refuses the file there; the roads are `lines`, not `roads`. `extent` is the
-/// box the answer was asked of, which a consumer's reading passes over and the check
-/// reads, and `surveyedAt` is absent where the answer carried no stamp.
-///
-/// Degrees are written lon before lat, as GeoJSON gives them, at the sixth decimal they
-/// were laid to, with no zero after the last digit that says something. Each area and
-/// each road is one line of the file, so a refreshed survey reads in review as the ways
-/// that moved.
-///
-/// `read` is the one reading of a published file here, and refuses what the profile
-/// forbids: a kind no consumer knows, a way of fewer than two points, areas out of the
-/// order they are drawn in, a file that does not carry the ODbL attribution.
+/// Each area and each road is one line of the file, so a refreshed survey reads in
+/// review as the ways that moved.
 pub mod Surroundings.File {
 
     use Circuit.Box

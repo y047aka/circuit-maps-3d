@@ -54,10 +54,8 @@ pub mod Overpass.Query {
         "[out:json][timeout:90];relation(${relation});out body;way(r);out geom;"
 
     /// The ground round a circuit: the ways the surroundings are drawn from, with their
-    /// tags — which kind a way is drawn as is read out of them — and their lines inline,
-    /// which is all a drawing needs of a way that is never chained. The roads are asked
-    /// whole and thinned by `Surroundings.Lay`, so the question stays the one the answer
-    /// can be checked against, and a road class added there needs no new question.
+    /// tags and their lines inline, which is all a drawing needs of a way that is never
+    /// chained. Every `highway` is asked; which classes are drawn is decided on the answer.
     pub def surroundings(extent: String): String =
         let selectors =
             "way[\"highway\"](${extent});" ::

@@ -73,14 +73,13 @@ One JSON object per circuit, in the shape elm-motorsport-analysis's reading take
 - Degrees are `[lon, lat]` at the sixth decimal (some 0.1 m), with a point rounding onto the one before it dropped and a way left with fewer than two points dropped whole.
 - `surveyedAt` is the answer's own `osm3s.timestamp_osm_base`; `extent` is the box it was asked of (below), which a consumer passes over.
 
-Each area and each road is one line of the file, so a refreshed answer reads in review as the ways that moved.
 `src/Surroundings/Lay.flix` lays an answer, `src/Surroundings/File.flix` writes it and is the reader that refuses what this profile forbids.
 
 ## Licence
 
 The code is under the Apache License 2.0 (`LICENSE`).
 OpenStreetMap data is © OpenStreetMap contributors, under the ODbL; every geometry, every surroundings file and every kept answer here is a derivative of it, and the written files carry the source relation and the licence in their own properties.
-A surroundings file carries `attribution` (`© OpenStreetMap contributors`) and `license` (`ODbL`) at its top, and the reading refuses one without them; a consumer drawing it shows that attribution wherever the drawing is shown, and what it passes on of the data — a copy of the file, a changed one — goes on under the ODbL.
+A consumer drawing a surroundings file shows its `attribution` wherever the drawing is shown, and what it passes on of the data — a copy of the file, a changed one — goes on under the ODbL.
 Each height source's licence is written into the `elevation` property of the geometry it was sampled for.
 
 ## Commands
@@ -190,19 +189,17 @@ The circuit is named by the URL's fragment (`#le_mans`).
 [out:json][timeout:90];(way["highway"](<box>);way["building"](<box>);way["amenity"="parking"](<box>);way["natural"="water"](<box>););out geom;
 ```
 
-**The box is the published geometry's**: the outline's extent — the feature carrying `metres` — widened by 500 m on every side and rounded to the fifth decimal (`Surroundings.Lay.extentOf`). North and south that is 500 / (π/180 × 6,371,008.8) degrees, the sphere `Geodesy` measures on; east and west the same divided by the cosine of the outline's `frame.parallel`, so the 500 m are the drawing's own. The geometry is laid first, and the surroundings are asked of what it publishes.
+**The box is the published geometry's**: the outline's extent widened by 500 m on every side (`Surroundings.Lay.extentOf`), so the geometry is laid first.
 
-**No answer is kept for them.** An answer of every way round Le Mans is some 6 MB, most of it tags no drawing reads, and the surroundings are not fenced to the byte as the lap is: a road moved in OpenStreetMap moves no line a car is timed across. The file carries the moment of the map it was laid from (`surveyedAt`) and the box it was asked of (`extent`) instead. What is held with no network — by `surroundings` with no flags, which the fence runs over every circuit — is that each file reads as the profile and still answers the box its geometry asks for today: a lap re-surveyed past its old extent fails it until its surroundings are asked again.
+**No answer is kept for them**; the fence reads each file against the profile and its geometry's box instead (`Surroundings.flix` says why).
 
 **To refresh them**, ask again and lay the file down: `surroundings <word> --fetch` alone answers whether today's answer moves the published file, and `--fetch --write` writes it. With no word, `surroundings` reads every circuit. The runners are those of every other question (below). When none of them answers, fetch the same question by hand from any Overpass runner — the box is the file's `extent`, written `south,west,north,east` — and lay from it: `surroundings <word> --answer <file> --write`. `--fetch --answer <file>` keeps what the runner answered at `<file>`, to read.
 
-`kumi.systems` stands in front of databases some months apart, so an answer from it can be stamped months before one from the others. The files published here were all laid from answers stamped the same day; a refresh that lands an older stamp than the file it replaces is worth asking again.
+A runner can answer from a database months old (`Overpass.runners`): a refresh that lands an older `surveyedAt` than the file it replaces is worth asking again.
 
 ## The probe, and OpenStreetMap's answers
 
 `Overpass.flix` spells the runners and the backoff once, for the probe's question, the survey's and the surroundings' alike; its `flix test` pins that only the survey asks for `node(w)`.
-The runners are walked in order — overpass-api.de, overpass.kumi.systems, then VK's maps.mail.ru mirror — each asked twice before the next.
-**A runner that runs out of time answers 200 in JSON**, with the elements it reached and a `remark` saying it stopped; `Overpass.Answer.read` refuses an answer carrying a remark, so a box is never laid with half its buildings: the run fails, naming the remark, and is to be asked again.
 `Service.flix` spells a run's name, its pace and the reading of what a service answered with, for Overpass and the elevation sources alike.
 **A proxy answers a timed-out request as 200 with an HTML page**, so that reading — beside `Geodesy.earthMetres` — is held to one spelling by `test/check-sources.mjs`: a second reading asking only the status would hand HTML on as a geometry.
 

@@ -1,19 +1,8 @@
 /// A circuit's surroundings, laid out of an answer: the box round the lap they are asked
-/// of, which kind each way is drawn as, and the degrees each is drawn through.
+/// of, which kind each way is drawn as, and the degrees each is drawn through. The kinds
+/// a consumer reads are README's "The surroundings profile".
 ///
-/// What a drawing puts under a lap is four kinds of ground, and nothing else is kept:
-///
-///   * areas — a `building`, a car park (`amenity=parking`), a stretch of water
-///     (`natural=water`) — drawn filled, in the order `ordered` gives;
-///   * lines — the roads, `major` or `minor` by their `highway` class. A footway, a
-///     step, a cycle path or a raceway is no road a drawing of the ground needs, and is
-///     dropped; the lap itself is the geometry's to draw.
-///
-/// A way tagged as more than one is drawn as the first of building, car park, water and
-/// road it is: a car park's service road tagged `amenity=parking` is the car park.
-///
-/// This is the reading only — it opens nothing. The asking is `Surroundings`', the
-/// question `Overpass.Query.surroundings`, and the bytes `Surroundings.File`'s.
+/// This is the reading only — it opens nothing.
 ///
 /// OpenStreetMap data is © OpenStreetMap contributors, under the ODbL; what is laid here
 /// is a derivative of their ways.
@@ -109,8 +98,9 @@ pub mod Surroundings.Lay {
     /// tracks round a circuit's fields.
     pub def minorRoads(): List[String] = "service" :: "track" :: Nil
 
-    /// Which kind one way's tags draw it as. A slip road, `<class>_link`, is drawn as its
-    /// class is.
+    /// Which kind one way's tags draw it as: the first of building, car park, water and
+    /// road it is, so a car park's service road tagged `amenity=parking` is the car park.
+    /// A slip road, `<class>_link`, is drawn as its class is.
     pub def drawnAs(tags: Tags): Drawn =
         if (Map.memberOf("building", tags))
             Drawn.AsArea("building")
