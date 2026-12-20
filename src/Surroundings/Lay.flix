@@ -125,14 +125,35 @@ pub mod Surroundings.Lay {
     /// dropped, and a way left with fewer than two points dropped whole. A node comes
     /// in an `out geom` answer only where a way names it, inline, so an answer's nodes
     /// and relations are nothing to lay.
-    pub def laid(extent: Box, answer: Answer): Surroundings =
+    ///
+    /// The file claims `extent` as the box it was asked of, so an answer holding a way
+    /// that stands wholly outside it — Overpass answers a box only with ways that reach
+    /// into it — was asked of other ground, and is refused rather than stamped with this
+    /// box. An answer asked of a box inside this one passes: it holds no such way.
+    pub def laid(extent: Box, answer: Answer): Result[String, Surroundings] =
         let ways = List.filter(each -> each#kind == "way", answer#elements);
-        let drawn = List.filterMap(wayOf, ways);
-        {
-            extent     = extent,
-            surveyedAt = answer#surveyedAt,
-            areas      = ordered(List.filterMap(each -> match each { case (Drawn.AsArea(kind), at) => Some({kind = kind, ring = at}), case _ => None }, drawn)),
-            lines      = List.filterMap(each -> match each { case (Drawn.AsLine(kind), at) => Some({kind = kind, line = at}), case _ => None }, drawn)
+        match List.find(way -> not reaches(extent, way#line), ways) {
+            case Some(way) =>
+                Err("way ${way#id} stands wholly outside ${Circuit.extent(extent)}: the answer was asked of other ground")
+            case None =>
+                let drawn = List.filterMap(wayOf, ways);
+                Ok({
+                    extent     = extent,
+                    surveyedAt = answer#surveyedAt,
+                    areas      = ordered(List.filterMap(each -> match each { case (Drawn.AsArea(kind), at) => Some({kind = kind, ring = at}), case _ => None }, drawn)),
+                    lines      = List.filterMap(each -> match each { case (Drawn.AsLine(kind), at) => Some({kind = kind, line = at}), case _ => None }, drawn)
+                })
+        }
+
+    /// Whether a way's line could reach into the box: the box round the line meets it.
+    /// That is all Overpass's own test can have answered, and a line of no points — a way
+    /// the answer gave no geometry — reaches nowhere.
+    def reaches(extent: Box, line: List[Place]): Bool =
+        match line {
+            case Nil => false
+            case _   =>
+                List.exists(at -> at#lon >= extent#west, line) and List.exists(at -> at#lon <= extent#east, line) and
+                List.exists(at -> at#lat >= extent#south, line) and List.exists(at -> at#lat <= extent#north, line)
         }
 
     def wayOf(way: Element): Option[(Drawn, List[Place])] =

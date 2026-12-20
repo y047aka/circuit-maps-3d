@@ -91,13 +91,27 @@ pub mod TestSurroundings {
                 + " {'type': 'way', 'id': 4, 'tags': {'highway': 'primary'}, 'geometry': [ {'lat': 47.0, 'lon': 0.0} ]},"
                 + " {'type': 'way', 'id': 5, 'tags': {'highway': 'footway'}, 'geometry': [ {'lat': 47.0, 'lon': 0.0}, {'lat': 47.1, 'lon': 0.0} ]} ]}"
         );
-        match Overpass.Answer.read(text) {
+        match Overpass.Answer.read(text) |> Result.flatMap(Surroundings.Lay.laid({south = 46.9, west = -0.1, north = 47.2, east = 0.1})) {
             case Err(problem) => Assert.assertTrueWithMsg(false, problem)
-            case Ok(answer) =>
-                let laid = Surroundings.Lay.laid({south = 46.9, west = -0.1, north = 47.2, east = 0.1}, answer);
+            case Ok(laid) =>
                 Assert.assertTrue(List.map(one -> one#kind, laid#areas) == "parking" :: "building" :: Nil);
                 Assert.assertTrue(List.map(one -> one#kind, laid#lines) == "minor" :: Nil);
                 Assert.assertTrue(laid#surveyedAt == Some("2026-12-20T14:00:00Z"))
+        }
+
+    /// An answer asked of other ground is refused, naming a way that stands wholly
+    /// outside the box, rather than published under a box it was never asked of. A way
+    /// crossing the box's edge reaches into it, and is ground the box was asked for.
+    @Test
+    def testAnAnswerOfOtherGroundIsRefused(): Unit \ Assert =
+        let box = {south = 47.0, west = 0.0, north = 47.1, east = 0.1};
+        let answer = ways -> json("{'elements': [${ways}]}");
+        let crossing = "{'type': 'way', 'id': 7, 'tags': {'highway': 'primary'}, 'geometry': [ {'lat': 47.05, 'lon': -0.2}, {'lat': 47.05, 'lon': 0.3} ]}";
+        let elsewhere = "{'type': 'way', 'id': 8, 'tags': {'building': 'yes'}, 'geometry': [ {'lat': 48.0, 'lon': 1.0}, {'lat': 48.001, 'lon': 1.001} ]}";
+        Assert.assertTrue(Result.isOk(Overpass.Answer.read(answer(crossing)) |> Result.flatMap(Surroundings.Lay.laid(box))));
+        match Overpass.Answer.read(answer("${crossing}, ${elsewhere}")) |> Result.flatMap(Surroundings.Lay.laid(box)) {
+            case Ok(_)        => Assert.assertTrueWithMsg(false, "an answer of other ground was laid")
+            case Err(problem) => Assert.assertTrue(String.contains({substr = "way 8 stands wholly outside 47.0,0.0,47.1,0.1"}, problem))
         }
 
     /// Two areas as wide keep the order the answer gave them, so a run over the same

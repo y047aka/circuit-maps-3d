@@ -232,7 +232,7 @@ pub mod Surroundings {
             box     <- boxOf(circuit);
             spelled <- answerText(asked, circuit, box);
             answer  <- Overpass.Answer.read(spelled) |> Result.mapErr(problem -> CliError.Reading("${circuit#word}: the answer lays nothing: ${problem}"));
-            laid    <- Ok(Surroundings.Lay.laid(box, answer));
+            laid    <- Surroundings.Lay.laid(box, answer) |> Result.mapErr(problem -> CliError.Reading("${circuit#word}: ${problem}"));
             judged  <- landed(asked, circuit, Surroundings.File.file(laid), laid)
         ) yield judged
 
