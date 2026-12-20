@@ -15,10 +15,11 @@ pub mod TestOverpass {
     /// that is not https, so a runner spelled `http://` fails the walk rather than
     /// sending a survey over the open.
     @Test
-    def testBothRunnersAreWalkedInOrder(): Unit \ Assert =
-        Assert.assertTrue(List.length(runners()) == 2);
+    def testEveryRunnerIsWalkedInOrder(): Unit \ Assert =
+        Assert.assertTrue(List.length(runners()) == 3);
         Assert.assertTrue(List.get(0, runners()) == "https://overpass-api.de/api/interpreter");
         Assert.assertTrue(List.get(1, runners()) == "https://overpass.kumi.systems/api/interpreter");
+        Assert.assertTrue(List.get(2, runners()) == "https://maps.mail.ru/osm/tools/overpass/api/interpreter");
         Assert.assertTrue(tries() == 2)
 
     /// A run is not anonymous: a runner's operator reads a log.

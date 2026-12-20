@@ -2,7 +2,7 @@
 /// which a kept geometry is drawn from, and the probe's, which decides — before a
 /// circuit has a config — which relation a circuit is.
 ///
-/// Two runners answer one query because a busy one answers 502 or 504. Each runner
+/// Three runners answer one query because a busy one answers 502 or 504. Each runner
 /// is asked twice, and a runner that failed is left alone longer each time, so
 /// that a run outlasts a runner's moment of being busy.
 ///
@@ -22,10 +22,13 @@ pub mod Overpass {
     use Time.Duration
 
     /// Each runner, in the order a run walks them. The first answers slowly when
-    /// everyone else does too; the second answers the same query off another machine.
+    /// everyone else does too; the second answers the same query off another machine,
+    /// behind which stand databases some months apart; the third, VK's mirror, answered
+    /// the surroundings' larger boxes when neither of the others would.
     pub def runners(): List[String] =
         "https://overpass-api.de/api/interpreter" ::
-        "https://overpass.kumi.systems/api/interpreter" :: Nil
+        "https://overpass.kumi.systems/api/interpreter" ::
+        "https://maps.mail.ru/osm/tools/overpass/api/interpreter" :: Nil
 
     /// How many times each runner is asked before the walk gives up on it.
     pub def tries(): Int32 = 2

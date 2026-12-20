@@ -28,7 +28,8 @@ pub mod TestUsage {
         Assert.assertTrue(saysHelp(Diff.usage()));
         Assert.assertTrue(saysHelp(Regenerate.usage()));
         Assert.assertTrue(saysHelp(Probe.usage()));
-        Assert.assertTrue(saysHelp(Elevation.usage()))
+        Assert.assertTrue(saysHelp(Elevation.usage()));
+        Assert.assertTrue(saysHelp(Surroundings.usage()))
 
     /// The survey's usage is the one place a reader learns the flag that raises the
     /// network: a descriptor dropped from the flag table drops
@@ -50,6 +51,7 @@ pub mod TestUsage {
                     Probe.usage() ::
                     Regenerate.usage() ::
                     Elevation.usage() ::
+                    Surroundings.usage() ::
                     Nil
         )
             Assert.assertTrue(String.startsWith({prefix = "usage: nix run .#geometry -- "}, usage))
@@ -64,7 +66,8 @@ pub mod TestUsage {
         Assert.assertTrue(saysUsage(Diff.arguments("--help" :: Nil)));
         Assert.assertTrue(saysUsage(Probe.arguments("--help" :: Nil)));
         Assert.assertTrue(saysUsage(Regenerate.arguments("--help" :: Nil)));
-        Assert.assertTrue(saysUsage(Elevation.arguments("--help" :: Nil)))
+        Assert.assertTrue(saysUsage(Elevation.arguments("--help" :: Nil)));
+        Assert.assertTrue(saysUsage(Surroundings.arguments("--help" :: Nil)))
 
     /// Two flags that cannot answer for one run are judged after `--help`, so a run
     /// that raised `--write` against `--freeze` and asked for help as well is
@@ -88,6 +91,27 @@ pub mod TestUsage {
         Assert.assertTrue(
             match Survey.arguments("cota" :: "--write" :: Nil) {
                 case Cli.Args.Parsed.Asked(asked) => asked#write and asked#circuit#word == "cota"
+                case _                            => false
+            }
+        )
+
+    /// The surroundings lay a file from an answer, and an answer is one circuit's: a run
+    /// writing with no answer to lay from, or naming one answer for two circuits, is
+    /// refused before it asks anything; no word walks every circuit.
+    @Test
+    def testTheSurroundingsLayFromOneCircuitsAnswer(): Unit \ Assert =
+        Assert.assertTrue(refusedWith(Surroundings.usage(), Surroundings.arguments("cota" :: "--write" :: Nil)));
+        Assert.assertTrue(refusedWith(Surroundings.usage(), Surroundings.arguments("cota" :: "spa" :: "--answer" :: "a.json" :: Nil)));
+        Assert.assertTrue(refusedWith(Surroundings.usage(), Surroundings.arguments("nowhere" :: Nil)));
+        Assert.assertTrue(
+            match Surroundings.arguments(Nil) {
+                case Cli.Args.Parsed.Asked(asked) => List.length(asked#circuits) == List.length(Circuit.circuits()) and not asked#fetch
+                case _                            => false
+            }
+        );
+        Assert.assertTrue(
+            match Surroundings.arguments("spa" :: "--fetch" :: "--write" :: Nil) {
+                case Cli.Args.Parsed.Asked(asked) => asked#fetch and asked#write
                 case _                            => false
             }
         )

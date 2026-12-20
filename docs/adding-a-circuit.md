@@ -81,6 +81,15 @@ nix run .#geometry -- survey <word> --write
 Commit `circuits/<word>/` and the `.geojson` together: the first is re-runnable evidence, the last the published file.
 To read a fresh survey against the old one: `nix run .#geometry -- diff <a.geojson> <b.geojson> [--svg ...]`.
 
+Then ask for the ground round the lap, which is asked of the box the geometry just laid:
+
+```bash
+nix run .#geometry -- surroundings <word> --fetch --write
+```
+
+writes `surroundings/<word>.json` and keeps no answer. When no runner answers, fetch the same question by hand from any Overpass runner and lay from it with `--answer <file> --write`; the README's surroundings section spells the question and the box.
+Commit it beside the geometry.
+
 ## 5. The lists that name every circuit
 
 These freeze the inventory, so a new circuit fails each by name until it joins:
@@ -95,13 +104,13 @@ These freeze the inventory, so a new circuit fails each by name until it joins:
 | --- | --- |
 | `nix run .#test` | the project's readings off fixtures; the source facts no `@Test` can see |
 | `nix run .#geometry -- survey <word>` | byte fence: the published file must come back identical, run with **no** `--write` |
-| `nix run .#fence` | the byte fence over every circuit, then the property fence — a new circuit must not move another |
+| `nix run .#fence` | the byte fence over every circuit, then the property fence — a new circuit must not move another — then every surroundings file read against its geometry's box |
 
 Then look at it: `nix run .#viewer -- --base main` and open the circuit (`http://127.0.0.1:8000/#<word>`).
 Read the sidebar's checks, then the drawing against the series' map: the lines laid where the map draws them, the lap running the way the arrows say, the pit lane joining where it should, and the height profile free of spikes.
 A circuit already published is drawn beside its `main` geometry, so a newer survey shows what moved.
 
-Then release (tag) the change, and draw it consumer-side: in elm-motorsport-analysis that is the circuit's word on its wire enum, a `Layout` module, and an arm in `Shared.drawingFor`.
+Then release (tag) the change, and draw it consumer-side: in elm-motorsport-analysis that is the circuit's word on its wire enum, a `Layout` module, and an arm in `Shared.drawingFor`; its `syncCircuitData` copies the surroundings in with the geometry.
 
 ## A newer map for a circuit already here
 
@@ -109,9 +118,12 @@ Then release (tag) the change, and draw it consumer-side: in elm-motorsport-anal
 2. `nix run .#geometry -- regenerate <word> --write` re-lays the geometry on the new lap and stretches; commit both files together. A spec changed alone is a geometry whose lap and sectors no longer match it, and the fence fails.
 3. `nix run .#fence`.
 
+A survey re-fetched for any reason can move the lap's extent: the fence's `surroundings` then names the circuit whose file was asked of another box, and `surroundings <word> --fetch --write` asks again. To refresh the surroundings alone, as OpenStreetMap moves on, run the same for each circuit; `surroundings <word> --fetch` first answers whether anything moved.
+
 ## Hazards
 
 - **An Overpass proxy answers a timed-out request as 200 with an HTML page.** `Service.answered` is the one reading of what a service answered with; never add a second reading that asks only the status.
 - **An unreadable file is a failure, not an absence.** New file-reading branches via `Util/Files`' `exists`/`isDirectory` or reports via `Cli/Errors`; a discarded `Err(_)` fails `check-sources.mjs`.
 - **The geometry files carry the ODbL attribution** in their own properties — keep the writer's `claims` list and the fence's exemption list answering to `TestRegenerate` if a property is added.
+- **A surroundings file carries the ODbL attribution** at its top (`attribution`, `license`), and the reading refuses one without it; keep both if the profile grows.
 - **A survey that moves an existing circuit's bytes is its own change**: every consumer drawing on those degrees moves with it, and the move is measured in metres by `diff`.

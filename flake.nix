@@ -41,12 +41,15 @@
 
         # Every kept answer re-surveyed against the published bytes, never with
         # `--write`: a fence that rewrites what it fences passes by construction.
+        # The surroundings keep no answer, so they are read as published: each file
+        # of the profile, and covering the box its geometry asks for today.
         fenceApp = mkGeometryApp "fence" [ ] ''
           words=$(find circuits -mindepth 2 -maxdepth 2 -name overpass.json | cut -d/ -f2 | sort)
           for word in $words; do
             flix run -- survey "$word"
           done
           flix run -- regenerate
+          flix run -- surroundings
         '';
 
         # The viewer, `viewer/`: an Elm app bundled by Vite, the only npm project here.
@@ -73,11 +76,13 @@
         viewerApp = mkViewerApp "viewer" ''pnpm start "''${rest[@]}"'';
         viewerBuildApp = mkViewerApp "viewer-build" ''pnpm run typecheck && pnpm run build "''${rest[@]}"'';
 
-        # What a consumer reads: the geometries, and each circuit's spec laid
-        # out flat beside them as `specs/<word>.json`.
+        # What a consumer reads: the geometries, the surroundings drawn under them
+        # as `surroundings/<word>.json`, and each circuit's spec laid out flat beside
+        # them as `specs/<word>.json`.
         data = pkgs.runCommand "circuit-maps-3d-data" { } ''
           mkdir -p $out/specs
           cp -r ${./geometry} $out/geometry
+          cp -r ${./surroundings} $out/surroundings
           for dir in ${./circuits}/*/; do
             word=$(basename "$dir")
             cp "$dir/spec.json" "$out/specs/$word.json"
@@ -92,9 +97,9 @@
         };
 
         apps = {
-          geometry = { type = "app"; program = "${geometryApp}/bin/geometry"; meta.description = "The geometry pipeline, one word at a time: survey | diff | regenerate | elevation | probe (paths resolve from where the command is run)"; };
+          geometry = { type = "app"; program = "${geometryApp}/bin/geometry"; meta.description = "The geometry pipeline, one word at a time: survey | diff | regenerate | elevation | probe | surroundings (paths resolve from where the command is run)"; };
           test     = { type = "app"; program = "${testApp}/bin/test";         meta.description = "flix test, then test/check-sources.mjs: no network, no files written"; };
-          fence    = { type = "app"; program = "${fenceApp}/bin/fence";       meta.description = "Re-survey every kept Overpass answer and fail unless it reproduces the published geometry"; };
+          fence    = { type = "app"; program = "${fenceApp}/bin/fence";       meta.description = "Re-survey every kept Overpass answer and fail unless it reproduces the published geometry; read every published surroundings file"; };
           viewer   = { type = "app"; program = "${viewerApp}/bin/viewer";     meta.description = "Vite dev server for the viewer: the working tree's circuits in 3D on 127.0.0.1:8000 ([--base <ref>] [Vite's flags])"; };
           viewer-build = { type = "app"; program = "${viewerBuildApp}/bin/viewer-build"; meta.description = "Type-check and build the viewer into viewer/dist, the circuits included ([--base <ref>])"; };
         };

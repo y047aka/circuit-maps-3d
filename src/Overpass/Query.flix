@@ -1,6 +1,6 @@
 /// The questions this project asks OpenStreetMap, spelled once each.
 ///
-/// Four are asked, two of a relation and two of a box, and each is the shortest answer
+/// Five are asked, two of a relation and three of a box, and each is the shortest answer
 /// its reader can work with:
 ///
 ///   * `survey` is the one a geometry is drawn from: the relation, then the ways that
@@ -12,6 +12,9 @@
 ///     and nothing else. Which of them is the circuit is the next question's answer.
 ///   * `ways` is the one that decides it: the relation whole and its ways with their
 ///     geometry, which is the only answer a role's length can be measured out of.
+///   * `surroundings` is the one a circuit's surroundings are drawn from: every road,
+///     building, car park and stretch of water a box round the lap holds, each way with
+///     its tags and its line inline, since nothing is chained out of them.
 ///
 /// Both questions that walk a relation recurse through `way(r)` — the difference between
 /// drawing a lap and lengthening one is that only the survey then asks the nodes
@@ -49,4 +52,17 @@ pub mod Overpass.Query {
     /// runner hands inline — nodes are the survey's question, the one that chains a lap.
     pub def ways(relation: Int64): String =
         "[out:json][timeout:90];relation(${relation});out body;way(r);out geom;"
+
+    /// The ground round a circuit: the ways the surroundings are drawn from, with their
+    /// tags — which kind a way is drawn as is read out of them — and their lines inline,
+    /// which is all a drawing needs of a way that is never chained. The roads are asked
+    /// whole and thinned by `Surroundings.Lay`, so the question stays the one the answer
+    /// can be checked against, and a road class added there needs no new question.
+    pub def surroundings(extent: String): String =
+        let selectors =
+            "way[\"highway\"](${extent});" ::
+            "way[\"building\"](${extent});" ::
+            "way[\"amenity\"=\"parking\"](${extent});" ::
+            "way[\"natural\"=\"water\"](${extent});" :: Nil;
+        "[out:json][timeout:90];(${String.intercalate("", selectors)});out geom;"
 }

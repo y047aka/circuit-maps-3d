@@ -1,6 +1,7 @@
 # circuit-maps-3d
 
 Racing circuits as surveyed GeoJSON: OpenStreetMap's map data in, one geometry per circuit out — the lap's centreline with how far round the lap every point stands and, where a source covers the circuit, the ground's height at each point, plus the pit lane.
+Beside each geometry, the ground round the lap — its roads, buildings, car parks and water — for a consumer to draw under it.
 Each circuit's inputs — the spec the geometry was laid from, and the evidence it was surveyed from — are kept in the repository, so every published byte can be reproduced.
 
 | Word | Circuit | Heights |
@@ -20,6 +21,7 @@ Each circuit's inputs — the spec the geometry was laid from, and the evidence 
 | Path | What it is |
 | --- | --- |
 | `geometry/<word>.geojson` | **The output.** The published geometry, what a consumer loads; written by `--write`. |
+| `surroundings/<word>.json` | The ground round the lap, published beside it for a consumer to draw under it; written by `surroundings --write` (below). |
 | `circuits/<word>/` | **The inputs.** Everything the survey reads for one circuit: |
 | `circuits/<word>/spec.json` | the circuit's spec — lap length, timing lines, sectors, corners — read by hand off the series' circuit map; the survey stretches the lap to them; |
 | `circuits/<word>/overpass.json` | the Overpass answer the geometry was written from, kept by `--fetch`; |
@@ -30,9 +32,9 @@ Each circuit's inputs — the spec the geometry was laid from, and the evidence 
 
 ## Using the data
 
-Consumers need only the files under `geometry/` (and, if they lay timing lines, each circuit's `spec.json`). Pin a tag or commit and copy them in by whichever route suits:
+Consumers need only the files under `geometry/` (and, if they lay timing lines, each circuit's `spec.json`; if they draw the ground round the lap, `surroundings/`). Pin a tag or commit and copy them in by whichever route suits:
 
-- **Nix flake** — `inputs.circuit-maps-3d.url = "github:y047aka/circuit-maps-3d";` and `circuit-maps-3d.packages.${system}.default` is a store path holding `geometry/<word>.geojson` and the specs laid out flat as `specs/<word>.json`.
+- **Nix flake** — `inputs.circuit-maps-3d.url = "github:y047aka/circuit-maps-3d";` and `circuit-maps-3d.packages.${system}.default` is a store path holding `geometry/<word>.geojson`, `surroundings/<word>.json` and the specs laid out flat as `specs/<word>.json`.
 - **HTTP** — the raw files at a pinned ref, e.g. `https://raw.githubusercontent.com/y047aka/circuit-maps-3d/<ref>/geometry/le_mans.geojson`.
 
 ### The GeoJSON profile
@@ -50,10 +52,35 @@ One `FeatureCollection` in EPSG:4326, holding:
 
 `src/Geometry/Write.flix` is the writer and `src/Geometry.flix` the reader that refuses what the profile forbids: metres not ascending to the published lap, sectors not adding up to it, a height per point where a file carries any.
 
+### The surroundings profile
+
+One JSON object per circuit, in the shape elm-motorsport-analysis's reading takes:
+
+```json
+{
+  "attribution": "© OpenStreetMap contributors",
+  "license": "ODbL",
+  "surveyedAt": "2026-12-20T14:08:18Z",
+  "extent": {"south": 47.90893, "west": 0.20075, "north": 47.96637, "east": 0.25059},
+  "areas": [ {"kind": "parking", "ring": [[0.205978, 47.943235], ...]}, ... ],
+  "lines": [ {"kind": "major", "line": [[0.21391, 47.95006], ...]}, ... ]
+}
+```
+
+- `attribution`, `areas` and `lines` are what a consumer's reading requires; the roads are `lines`, not `roads`.
+- `areas` are `building`, `parking` (`amenity=parking`) and `water` (`natural=water`), and no other kind: a consumer's reading refuses a kind it does not know. A way tagged as more than one is the first of these it is, so a car park's service road tagged `amenity=parking` is the car park. They are listed widest first — by the box round each ring, degrees east by degrees north — so a building is drawn over the car park it stands in.
+- `lines` are the roads by `highway` class: `major` for `motorway`, `trunk`, `primary`, `secondary`, `tertiary`, `unclassified` and `residential`, `minor` for `service` and `track`, each `_link` as its class. Footways, steps, cycle paths and the raceway itself are dropped.
+- Degrees are `[lon, lat]` at the sixth decimal (some 0.1 m), with a point rounding onto the one before it dropped and a way left with fewer than two points dropped whole.
+- `surveyedAt` is the answer's own `osm3s.timestamp_osm_base`; `extent` is the box it was asked of (below), which a consumer passes over.
+
+Each area and each road is one line of the file, so a refreshed answer reads in review as the ways that moved.
+`src/Surroundings/Lay.flix` lays an answer, `src/Surroundings/File.flix` writes it and is the reader that refuses what this profile forbids.
+
 ## Licence
 
 The code is under the Apache License 2.0 (`LICENSE`).
-OpenStreetMap data is © OpenStreetMap contributors, under the ODbL; every geometry and every kept answer here is a derivative of it, and the written files carry the source relation and the licence in their own properties.
+OpenStreetMap data is © OpenStreetMap contributors, under the ODbL; every geometry, every surroundings file and every kept answer here is a derivative of it, and the written files carry the source relation and the licence in their own properties.
+A surroundings file carries `attribution` (`© OpenStreetMap contributors`) and `license` (`ODbL`) at its top, and the reading refuses one without them; a consumer drawing it shows that attribution wherever the drawing is shown, and what it passes on of the data — a copy of the file, a changed one — goes on under the ODbL.
 Each height source's licence is written into the `elevation` property of the geometry it was sampled for.
 
 ## Commands
@@ -67,8 +94,9 @@ All commands run through the Nix flake, from anywhere in the checkout; paths res
 | `nix run .#geometry -- diff <a.geojson> <b.geojson> [--every <m>] [--svg <out.svg>]` | Two geometries laid against each other in metres |
 | `nix run .#geometry -- elevation <word> [--fetch]` | Sample the surveyed places' heights from the circuit's source |
 | `nix run .#geometry -- probe <lat>,<lon> [--radius <km>]` | Ask OpenStreetMap what relations stand at a place, before a circuit has a config |
+| `nix run .#geometry -- surroundings [<word> ...] [--fetch] [--answer <file>] [--write]` | Read each published surroundings file against the profile and its geometry's box; `--fetch` asks OpenStreetMap now, `--answer` lays from an answer fetched by hand, `--write` lays the file |
 | `nix run .#test` | `flix test` — readings off fixtures, no network, no files written — then `test/check-sources.mjs` |
-| `nix run .#fence` | `survey` over every kept answer, then `regenerate`; what CI runs |
+| `nix run .#fence` | `survey` over every kept answer, then `regenerate`, then `surroundings`; what CI runs |
 | `nix run .#viewer -- [--base <ref>] [<Vite's flags>]` | The viewer's Vite dev server: the working tree's circuits in 3D at `http://127.0.0.1:8000/` |
 | `nix run .#viewer-build -- [--base <ref>]` | Type-check the viewer and build it, the circuits as they stand included, into `viewer/dist/` |
 
@@ -154,9 +182,27 @@ The circuit is named by the URL's fragment (`#le_mans`).
 
 `viewer/data.ts` is the one reading of those files, behind both the dev server and the build (`vite.config.ts`'s `circuit-data` plugin): it answers only those paths and only for a word of `[a-z0-9_]`, and the dev server listens on 127.0.0.1 alone. `--base` reaches Vite as `VIEWER_BASE`.
 
+## The surroundings
+
+`surroundings <word> --fetch --write` asks OpenStreetMap for every way tagged `highway`, `building`, `amenity=parking` or `natural=water` in a box round the lap, and lays `surroundings/<word>.json` from the answer (`Overpass.Query.surroundings`):
+
+```
+[out:json][timeout:90];(way["highway"](<box>);way["building"](<box>);way["amenity"="parking"](<box>);way["natural"="water"](<box>););out geom;
+```
+
+**The box is the published geometry's**: the outline's extent — the feature carrying `metres` — widened by 500 m on every side and rounded to the fifth decimal (`Surroundings.Lay.extentOf`). North and south that is 500 / (π/180 × 6,371,008.8) degrees, the sphere `Geodesy` measures on; east and west the same divided by the cosine of the outline's `frame.parallel`, so the 500 m are the drawing's own. The geometry is laid first, and the surroundings are asked of what it publishes.
+
+**No answer is kept for them.** An answer of every way round Le Mans is some 6 MB, most of it tags no drawing reads, and the surroundings are not fenced to the byte as the lap is: a road moved in OpenStreetMap moves no line a car is timed across. The file carries the moment of the map it was laid from (`surveyedAt`) and the box it was asked of (`extent`) instead. What is held with no network — by `surroundings` with no flags, which the fence runs over every circuit — is that each file reads as the profile and still answers the box its geometry asks for today: a lap re-surveyed past its old extent fails it until its surroundings are asked again.
+
+**To refresh them**, ask again and lay the file down: `surroundings <word> --fetch` alone answers whether today's answer moves the published file, and `--fetch --write` writes it. With no word, `surroundings` reads every circuit. The runners are those of every other question (below). When none of them answers, fetch the same question by hand from any Overpass runner — the box is the file's `extent`, written `south,west,north,east` — and lay from it: `surroundings <word> --answer <file> --write`. `--fetch --answer <file>` keeps what the runner answered at `<file>`, to read.
+
+`kumi.systems` stands in front of databases some months apart, so an answer from it can be stamped months before one from the others. The files published here were all laid from answers stamped the same day; a refresh that lands an older stamp than the file it replaces is worth asking again.
+
 ## The probe, and OpenStreetMap's answers
 
-`Overpass.flix` spells the runners and the backoff once, for the probe's question and the survey's alike; its `flix test` pins that only the survey asks for `node(w)`.
+`Overpass.flix` spells the runners and the backoff once, for the probe's question, the survey's and the surroundings' alike; its `flix test` pins that only the survey asks for `node(w)`.
+The runners are walked in order — overpass-api.de, overpass.kumi.systems, then VK's maps.mail.ru mirror — each asked twice before the next.
+**A runner that runs out of time answers 200 in JSON**, with the elements it reached and a `remark` saying it stopped; `Overpass.Answer.read` refuses an answer carrying a remark, so a box is never laid with half its buildings: the run fails, naming the remark, and is to be asked again.
 `Service.flix` spells a run's name, its pace and the reading of what a service answered with, for Overpass and the elevation sources alike.
 **A proxy answers a timed-out request as 200 with an HTML page**, so that reading — beside `Geodesy.earthMetres` — is held to one spelling by `test/check-sources.mjs`: a second reading asking only the status would hand HTML on as a geometry.
 

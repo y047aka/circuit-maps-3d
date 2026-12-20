@@ -1,14 +1,15 @@
-/// The four questions asked of OpenStreetMap, held to what each reader can work with:
+/// The five questions asked of OpenStreetMap, held to what each reader can work with:
 /// the survey's relation with its ways' node refs and their nodes, the box of raceway
 /// ways asked where no relation stands, the probe's box of candidate relations tags
-/// only, and the candidate's ways with their geometry.
+/// only, the candidate's ways with their geometry, and the ground round a lap with its
+/// lines inline.
 ///
 /// Both questions that walk a relation recurse through `way(r)` — the difference between
 /// drawing a lap and lengthening one is that only the survey asks the nodes themselves.
 /// What the answers come back as is `Overpass.TestAnswer`'s.
 pub mod Overpass.TestQuery {
 
-    use Overpass.Query.{box, candidates, survey, ways}
+    use Overpass.Query.{box, candidates, surroundings, survey, ways}
 
     @Test
     def testTheSurveyNamesTheRelationAndTheBodySpelling(): Unit \ Assert =
@@ -62,4 +63,12 @@ pub mod Overpass.TestQuery {
         // is measured at all — neither the survey's body nor the measurement's geometry.
         Assert.assertTrue(String.contains({substr = "out body"}, asked) == false);
         Assert.assertTrue(String.contains({substr = "out geom"}, asked) == false)
+
+    /// The surroundings ask four kinds of way of one box, in one union, and their lines
+    /// inline: nothing is chained out of them, so no node is asked for on its own.
+    @Test
+    def testTheSurroundingsAskFourKindsOfWayWithTheirLines(): Unit \ Assert =
+        let asked = surroundings("47.90893,0.20075,47.96637,0.25059");
+        let box = "(47.90893,0.20075,47.96637,0.25059);";
+        Assert.assertTrue(asked == "[out:json][timeout:90];(way[\"highway\"]${box}way[\"building\"]${box}way[\"amenity\"=\"parking\"]${box}way[\"natural\"=\"water\"]${box});out geom;")
 }

@@ -66,9 +66,25 @@ pub mod Overpass.Answer {
             case Err(problem) => Err("${problem}")
             case Ok(json) =>
                 let root = objectOf(json);
-                array("elements", root)
-                    |> Result.traverse(elementOf)
-                    |> Result.map(elements -> {elements = elements, surveyedAt = stamped(root)})
+                match remarked(root) {
+                    case Some(remark) => Err("the runner remarked \"${remark}\": its elements are what it reached before it stopped, not the answer")
+                    case None =>
+                        array("elements", root)
+                            |> Result.traverse(elementOf)
+                            |> Result.map(elements -> {elements = elements, surveyedAt = stamped(root)})
+                }
+        }
+
+    /// What a runner says beside its elements when it stopped short of the answer: a
+    /// query that ran out of time or memory still answers 200, in JSON, with the
+    /// elements it had reached and a `remark` saying why it stopped. Read as an answer,
+    /// that is a survey with a hole in it — a box with half its buildings — so a remark
+    /// refuses the answer, and the run fails naming it rather than laying the hole.
+    def remarked(root: Map[String, Json]): Option[String] =
+        match Map.get("remark", root) {
+            case Some(Json.JString(spelled)) => Some(spelled)
+            case Some(_)                     => Some("(a remark that is no text)")
+            case None                        => None
         }
 
     /// An element's kind and id are what makes it an element: an answer that names one

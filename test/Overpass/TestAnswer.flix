@@ -84,6 +84,20 @@ pub mod Overpass.TestAnswer {
             case Err(problem) => Assert.assertTrueWithMsg(false, "read the answer: ${problem}")
         }
 
+    /// A runner that ran out of time answers 200 in JSON, with the elements it reached
+    /// and a remark saying it stopped: those elements are no answer, and are refused
+    /// rather than drawn with a hole in them.
+    @Test
+    def testARemarkedAnswerIsRefusedAsCutShort(): Unit \ Assert =
+        let cut = json(
+            "{'elements': [ {'type': 'way', 'id': 1, 'tags': {'building': 'yes'}} ],"
+                + " 'remark': 'runtime error: Query timed out in \\'query\\' at line 1 after 91 seconds.'}"
+        );
+        match Overpass.Answer.read(cut) {
+            case Ok(_)        => Assert.assertTrueWithMsg(false, "a remarked answer was read as whole")
+            case Err(problem) => Assert.assertTrue(String.contains({substr = "runtime error: Query timed out"}, problem))
+        }
+
     /// One shape answers both questions, and the question decides the slots: what the
     /// survey asks carries a node's degrees and a way's node refs and no line, which is
     /// what a lap is chained out of.
