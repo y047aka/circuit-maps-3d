@@ -22,12 +22,12 @@ pub mod TestCircuit {
             )
 
     /// A circuit's surroundings are served under its own word, beside its geometry, and
-    /// apart from the kept evidence: a consumer asks `surroundings/<word>.json` by the
+    /// apart from the kept evidence: a consumer asks `surroundings/<word>.geojson` by the
     /// word it draws the lap by.
     @Test
     def testEveryCircuitsSurroundingsAreServedUnderItsWord(): Unit \ Assert =
         foreach (circuit <- Circuit.circuits()) {
-            Assert.assertTrue(Circuit.surroundingsOf(circuit) == "${Circuit.surroundingsDir()}/${circuit#word}.json");
+            Assert.assertTrue(Circuit.surroundingsOf(circuit) == "${Circuit.surroundingsDir()}/${circuit#word}${Geometry.extension()}");
             Assert.assertTrue(Circuit.surroundingsDir() != Circuit.servedDir() and Circuit.surroundingsDir() != Circuit.inputDir())
         }
 

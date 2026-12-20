@@ -1,5 +1,5 @@
 /// The ground round each circuit — its roads, buildings, car parks and water — asked of
-/// OpenStreetMap and published as `surroundings/<word>.json`, for a consumer to draw
+/// OpenStreetMap and published as `surroundings/<word>.geojson`, for a consumer to draw
 /// under the lap.
 ///
 ///     nix run .#geometry -- surroundings [<circuit> ...]
@@ -12,7 +12,7 @@
 /// No answer is kept beside a circuit for these. An answer of every way round Le Mans is
 /// some 6 MB of tags no drawing reads, and the surroundings are not fenced to the byte as
 /// the lap is: a road moved in OpenStreetMap moves no line a car is timed across, and the
-/// published file carries the moment of the map it was laid from (`surveyedAt`). What is
+/// published file carries the moment of the map it was laid from (`surveyed_at`). What is
 /// held instead, with no network, is that each published file reads as the profile
 /// (`Surroundings.File.read`) and still covers the box its geometry asks for: a lap
 /// re-surveyed beyond its old extent is a lap drawn over ground nobody asked for.

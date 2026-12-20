@@ -77,7 +77,7 @@
         viewerBuildApp = mkViewerApp "viewer-build" ''pnpm run typecheck && pnpm run build "''${rest[@]}"'';
 
         # What a consumer reads: the geometries, the surroundings drawn under them
-        # as `surroundings/<word>.json`, and each circuit's spec laid out flat beside
+        # as `surroundings/<word>.geojson`, and each circuit's spec laid out flat beside
         # them as `specs/<word>.json`.
         data = pkgs.runCommand "circuit-maps-3d-data" { } ''
           mkdir -p $out/specs

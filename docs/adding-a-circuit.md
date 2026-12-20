@@ -87,7 +87,7 @@ Then ask for the ground round the lap, which is asked of the box the geometry ju
 nix run .#geometry -- surroundings <word> --fetch --write
 ```
 
-writes `surroundings/<word>.json`; when no runner answers, README's "The surroundings" says how to lay from an answer fetched by hand.
+writes `surroundings/<word>.geojson`; when no runner answers, README's "The surroundings" says how to lay from an answer fetched by hand.
 Commit it beside the geometry.
 
 ## 5. The lists that name every circuit

@@ -21,7 +21,7 @@ Each circuit's inputs — the spec the geometry was laid from, and the evidence 
 | Path | What it is |
 | --- | --- |
 | `geometry/<word>.geojson` | **The output.** The published geometry, what a consumer loads; written by `--write`. |
-| `surroundings/<word>.json` | The ground round the lap, published beside it for a consumer to draw under it; written by `surroundings --write` (below). |
+| `surroundings/<word>.geojson` | The ground round the lap, published beside it for a consumer to draw under it; written by `surroundings --write` (below). |
 | `circuits/<word>/` | **The inputs.** Everything the survey reads for one circuit: |
 | `circuits/<word>/spec.json` | the circuit's spec — lap length, timing lines, sectors, corners — read by hand off the series' circuit map; the survey stretches the lap to them; |
 | `circuits/<word>/overpass.json` | the Overpass answer the geometry was written from, kept by `--fetch`; |
@@ -34,7 +34,7 @@ Each circuit's inputs — the spec the geometry was laid from, and the evidence 
 
 Consumers need only the files under `geometry/` (and, if they lay timing lines, each circuit's `spec.json`; if they draw the ground round the lap, `surroundings/`). Pin a tag or commit and copy them in by whichever route suits:
 
-- **Nix flake** — `inputs.circuit-maps-3d.url = "github:y047aka/circuit-maps-3d";` and `circuit-maps-3d.packages.${system}.default` is a store path holding `geometry/<word>.geojson`, `surroundings/<word>.json` and the specs laid out flat as `specs/<word>.json`.
+- **Nix flake** — `inputs.circuit-maps-3d.url = "github:y047aka/circuit-maps-3d";` and `circuit-maps-3d.packages.${system}.default` is a store path holding `geometry/<word>.geojson`, `surroundings/<word>.geojson` and the specs laid out flat as `specs/<word>.json`.
 - **HTTP** — the raw files at a pinned ref, e.g. `https://raw.githubusercontent.com/y047aka/circuit-maps-3d/<ref>/geometry/le_mans.geojson`.
 
 ### The GeoJSON profile
@@ -54,24 +54,27 @@ One `FeatureCollection` in EPSG:4326, holding:
 
 ### The surroundings profile
 
-One JSON object per circuit, in the shape elm-motorsport-analysis's reading takes:
+One GeoJSON `FeatureCollection` (RFC 7946) per circuit, in EPSG:4326:
 
 ```json
 {
+  "type": "FeatureCollection",
   "attribution": "© OpenStreetMap contributors",
   "license": "ODbL",
-  "surveyedAt": "2026-12-20T14:08:18Z",
+  "surveyed_at": "2026-12-20T14:08:18Z",
   "extent": {"south": 47.90893, "west": 0.20075, "north": 47.96637, "east": 0.25059},
-  "areas": [ {"kind": "parking", "ring": [[0.205978, 47.943235], ...]}, ... ],
-  "lines": [ {"kind": "major", "line": [[0.21391, 47.95006], ...]}, ... ]
+  "features": [
+    {"type": "Feature", "properties": {"kind": "parking"}, "geometry": {"type": "Polygon", "coordinates": [[[0.205978, 47.943235], ...]]}},
+    {"type": "Feature", "properties": {"kind": "major"}, "geometry": {"type": "LineString", "coordinates": [[0.21391, 47.95006], ...]}}
+  ]
 }
 ```
 
-- `attribution`, `areas` and `lines` are what a consumer's reading requires; the roads are `lines`, not `roads`.
-- `areas` are `building`, `parking` (`amenity=parking`) and `water` (`natural=water`), and no other kind: a consumer's reading refuses a kind it does not know. A way tagged as more than one is the first of these it is, so a car park's service road tagged `amenity=parking` is the car park. They are listed widest first — by the box round each ring, degrees east by degrees north — so a building is drawn over the car park it stands in.
-- `lines` are the roads by `highway` class: `major` for `motorway`, `trunk`, `primary`, `secondary`, `tertiary`, `unclassified` and `residential`, `minor` for `service` and `track`, each `_link` as its class. Footways, steps, cycle paths and the raceway itself are dropped.
-- Degrees are `[lon, lat]` at the sixth decimal (some 0.1 m), with a point rounding onto the one before it dropped and a way left with fewer than two points dropped whole.
-- `surveyedAt` is the answer's own `osm3s.timestamp_osm_base`; `extent` is the box it was asked of (below), which a consumer passes over.
+- The areas are `Polygon` features, one ring each — closed, four positions at the least, counter-clockwise — of `kind` `building`, `parking` (`amenity=parking`) or `water` (`natural=water`). A way tagged as more than one is the first of these it is, so a car park's service road tagged `amenity=parking` is the car park; a way that does not close bounds no area and is dropped.
+- The roads are `LineString` features of `kind` `major` — `motorway`, `trunk`, `primary`, `secondary`, `tertiary`, `unclassified` and `residential` — or `minor` — `service` and `track` — each `_link` as its class. Footways, steps, cycle paths and the raceway itself are dropped.
+- No other kind is written, and the features stand in drawing order: every area before every road, the areas widest first — by the box round each ring, degrees east by degrees north — so a building is drawn over the car park it stands in.
+- Degrees are `[lon, lat]` at the sixth decimal (some 0.1 m), with a point rounding onto the one before it dropped and a road left with fewer than two points dropped whole.
+- `attribution`, `license`, `surveyed_at` and `extent` are the collection's own members: the copyright the data is drawn on, the answer's `osm3s.timestamp_osm_base`, and the box it was asked of (below), which a consumer passes over.
 
 `src/Surroundings/Lay.flix` lays an answer, `src/Surroundings/File.flix` writes it and is the reader that refuses what this profile forbids.
 
@@ -183,7 +186,7 @@ The circuit is named by the URL's fragment (`#le_mans`).
 
 ## The surroundings
 
-`surroundings <word> --fetch --write` asks OpenStreetMap for every way tagged `highway`, `building`, `amenity=parking` or `natural=water` in a box round the lap, and lays `surroundings/<word>.json` from the answer (`Overpass.Query.surroundings`):
+`surroundings <word> --fetch --write` asks OpenStreetMap for every way tagged `highway`, `building`, `amenity=parking` or `natural=water` in a box round the lap, and lays `surroundings/<word>.geojson` from the answer (`Overpass.Query.surroundings`):
 
 ```
 [out:json][timeout:90];(way["highway"](<box>);way["building"](<box>);way["amenity"="parking"](<box>);way["natural"="water"](<box>););out geom;
@@ -195,7 +198,7 @@ The circuit is named by the URL's fragment (`#le_mans`).
 
 **To refresh them**, ask again and lay the file down: `surroundings <word> --fetch` alone answers whether today's answer moves the published file, and `--fetch --write` writes it. With no word, `surroundings` reads every circuit. The runners are those of every other question (below). When none of them answers, fetch the same question by hand from any Overpass runner — the box is the file's `extent`, written `south,west,north,east` — and lay from it: `surroundings <word> --answer <file> --write`. `--fetch --answer <file>` keeps what the runner answered at `<file>`, to read.
 
-A runner can answer from a database months old (`Overpass.runners`): a refresh that lands an older `surveyedAt` than the file it replaces is worth asking again.
+A runner can answer from a database months old (`Overpass.runners`): a refresh that lands an older `surveyed_at` than the file it replaces is worth asking again.
 
 ## The probe, and OpenStreetMap's answers
 

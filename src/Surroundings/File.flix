@@ -1,6 +1,6 @@
-/// A circuit's surroundings as the bytes a consumer reads, written and read back. The
-/// profile is README's "The surroundings profile", the shape elm-motorsport-analysis's
-/// reading takes; `read` refuses what it forbids.
+/// A circuit's surroundings as the bytes a consumer reads, written and read back: a
+/// GeoJSON FeatureCollection whose profile is README's "The surroundings profile";
+/// `read` refuses what it forbids.
 ///
 /// Each area and each road is one line of the file, so a refreshed survey reads in
 /// review as the ways that moved.
@@ -22,34 +22,39 @@ pub mod Surroundings.File {
 
     // ------------------------------------------------------------------ the writing
 
-    /// The file as a consumer reads it.
+    /// The file as a consumer reads it: the claims about the whole as the collection's
+    /// own members, then the areas, widest first, then the roads.
     pub def file(laid: Surroundings): String =
         let stamp = match laid#surveyedAt {
             case None     => ""
-            case Some(at) => "  \"surveyedAt\": ${text(at)},\n"
+            case Some(at) => "  \"surveyed_at\": ${text(at)},\n"
         };
+        let features = List.map(area, laid#areas) ++ List.map(road, laid#lines);
         "{\n"
+            + "  \"type\": \"FeatureCollection\",\n"
             + "  \"attribution\": ${text(attribution())},\n"
             + "  \"license\": ${text(licence())},\n"
             + stamp
             + "  \"extent\": ${extent(laid#extent)},\n"
-            + "  \"areas\": ${listed(List.map(area, laid#areas))},\n"
-            + "  \"lines\": ${listed(List.map(road, laid#lines))}\n"
+            + "  \"features\": ${listed(features)}\n"
             + "}\n"
 
     def extent(box: Box): String =
         "{\"south\":${degrees(box#south)},\"west\":${degrees(box#west)},\"north\":${degrees(box#north)},\"east\":${degrees(box#east)}}"
 
-    /// A list of ways, one to a line; an empty one on the line it opens on.
+    /// A list of features, one to a line; an empty one on the line it opens on.
     def listed(items: List[String]): String =
         if (List.isEmpty(items)) "[]"
         else "[\n${String.intercalate(",\n", List.map(item -> "    ${item}", items))}\n  ]"
 
     def area(one: Area): String =
-        "{\"kind\":${text(one#kind)},\"ring\":${points(one#ring)}}"
+        feature(one#kind, "Polygon", "[${points(one#ring)}]")
 
     def road(one: Road): String =
-        "{\"kind\":${text(one#kind)},\"line\":${points(one#line)}}"
+        feature(one#kind, "LineString", points(one#line))
+
+    def feature(kind: String, shape: String, coordinates: String): String =
+        "{\"type\":\"Feature\",\"properties\":{\"kind\":${text(kind)}},\"geometry\":{\"type\":\"${shape}\",\"coordinates\":${coordinates}}}"
 
     def points(at: List[Place]): String =
         "[${String.intercalate(",", List.map(each -> "[${degrees(each#lon)},${degrees(each#lat)}]", at))}]"
@@ -75,17 +80,18 @@ pub mod Surroundings.File {
             case Err(problem) => Err("${name}: no JSON: ${problem}")
             case Ok(Json.JObject(root)) =>
                 let laid = forM(
-                    _      <- claimed("attribution", attribution(), root);
-                    _      <- claimed("license", licence(), root);
-                    box    <- boxOf(root);
-                    areas  <- each("areas", root, areaOf);
-                    lines  <- each("lines", root, roadOf);
-                    _      <- inOrder(areas)
+                    _        <- claimed("type", "FeatureCollection", root);
+                    _        <- claimed("attribution", attribution(), root);
+                    _        <- claimed("license", licence(), root);
+                    box      <- boxOf(root);
+                    features <- featuresOf(root);
+                    split    <- areasFirst(features);
+                    _        <- inOrder(fst(split))
                 ) yield {
                     extent     = box,
-                    surveyedAt = Geometry.word("surveyedAt", root),
-                    areas      = areas,
-                    lines      = lines
+                    surveyedAt = Geometry.word("surveyed_at", root),
+                    areas      = fst(split),
+                    lines      = snd(split)
                 };
                 Result.mapErr(problem -> "${name}: ${problem}", laid)
             case Ok(_) => Err("${name}: the file is no JSON object")
@@ -113,51 +119,76 @@ pub mod Surroundings.File {
             case _ => Err("it gives no extent")
         }
 
-    /// Every item of one of the file's lists, read by the reading that knows what an
-    /// item of it is; a refusal names the list and the item's place in it, counted from
-    /// one.
-    def each(key: String, root: Map[String, Json], reading: Map[String, Json] -> Result[String, a]): Result[String, List[a]] =
-        match Map.get(key, root) {
+    /// One feature read: an area where its geometry is a Polygon, a road where it is a
+    /// LineString.
+    enum Drawn {
+        case AnArea(Area)
+        case ARoad(Road)
+    }
+
+    /// Every feature of the file, read in order; a refusal names the feature's place,
+    /// counted from one.
+    def featuresOf(root: Map[String, Json]): Result[String, List[Drawn]] =
+        match Map.get("features", root) {
             case Some(Json.JArray(items)) =>
                 Vector.toList(items)
                     |> List.zip(List.range(1, Vector.length(items) + 1))
                     |> Result.traverse(pair -> match pair {
-                        case (at, Json.JObject(members)) => reading(members) |> Result.mapErr(problem -> "${key} item ${at}: ${problem}")
-                        case (at, _)                     => Err("${key} item ${at} is no object")
+                        case (at, Json.JObject(members)) => featureOf(members) |> Result.mapErr(problem -> "features item ${at}: ${problem}")
+                        case (at, _)                     => Err("features item ${at} is no object")
                     })
-            case _ => Err("it gives no ${key}")
+            case _ => Err("it gives no features")
         }
 
-    def areaOf(members: Map[String, Json]): Result[String, Area] =
-        forM(
-            kind <- kindOf(members, Surroundings.Lay.areaKinds());
-            ring <- placesOf("ring", members)
-        ) yield {kind = kind, ring = ring}
+    def featureOf(members: Map[String, Json]): Result[String, Drawn] =
+        match (Geometry.word("type", members), Map.get("properties", members), Map.get("geometry", members)) {
+            case (Some("Feature"), Some(Json.JObject(props)), Some(Json.JObject(shape))) =>
+                match (Geometry.word("type", shape), Map.get("coordinates", shape)) {
+                    case (Some("Polygon"), Some(Json.JArray(rings))) =>
+                        forM(
+                            kind <- kindOf(props, Surroundings.Lay.areaKinds());
+                            ring <- ringOf(Vector.toList(rings))
+                        ) yield Drawn.AnArea({kind = kind, ring = ring})
+                    case (Some("LineString"), Some(Json.JArray(positions))) =>
+                        forM(
+                            kind <- kindOf(props, Surroundings.Lay.lineKinds());
+                            line <- Geometry.places("line", Vector.toList(positions));
+                            _    <- if (List.length(line) < 2) Err("its line holds fewer than two points") else Ok(())
+                        ) yield Drawn.ARoad({kind = kind, line = line})
+                    case (Some(other), _) => Err("its geometry is a ${other}, neither a Polygon nor a LineString")
+                    case (None, _)        => Err("its geometry names no type")
+                }
+            case _ => Err("it is no Feature with properties and a geometry")
+        }
 
-    def roadOf(members: Map[String, Json]): Result[String, Road] =
-        forM(
-            kind <- kindOf(members, Surroundings.Lay.lineKinds());
-            line <- placesOf("line", members)
-        ) yield {kind = kind, line = line}
+    /// A Polygon's one ring, as `Surroundings.Lay.ringOf` lays it: closed, four positions
+    /// at the least, counter-clockwise. A hole is nothing the laying draws.
+    def ringOf(rings: List[Json]): Result[String, List[Place]] =
+        match rings {
+            case Json.JArray(positions) :: Nil =>
+                Geometry.places("ring", Vector.toList(positions)) |> Result.flatMap(at ->
+                    if (Option.isEmpty(Surroundings.Lay.ringOf(at))) Err("its ring is not closed over four positions")
+                    else if (Surroundings.Lay.turning(at) < 0.0) Err("its ring runs clockwise")
+                    else Ok(at))
+            case _ => Err("its Polygon holds other than one ring")
+        }
 
     /// A kind a consumer knows. One it does not refuses its whole file there, so it is
     /// refused here first.
-    def kindOf(members: Map[String, Json], known: List[String]): Result[String, String] =
-        match Geometry.word("kind", members) {
+    def kindOf(props: Map[String, Json], known: List[String]): Result[String, String] =
+        match Geometry.word("kind", props) {
             case Some(kind) if List.memberOf(kind, known) => Ok(kind)
             case Some(kind) => Err("\"${kind}\" is no kind of ${String.intercalate(", ", known)}")
             case None       => Err("it names no kind")
         }
 
-    /// A way's degrees, read as every position in this project is read, and enough of
-    /// them to draw.
-    def placesOf(key: String, members: Map[String, Json]): Result[String, List[Place]] =
-        match Map.get(key, members) {
-            case Some(Json.JArray(items)) =>
-                Geometry.places(key, Vector.toList(items))
-                    |> Result.flatMap(at -> if (List.length(at) < 2) Err("its ${key} holds fewer than two points") else Ok(at))
-            case _ => Err("it gives no ${key}")
-        }
+    /// The areas, then the roads: an area after a road would be drawn over it.
+    def areasFirst(features: List[Drawn]): Result[String, (List[Area], List[Road])] =
+        let areas = List.filterMap(one -> match one { case Drawn.AnArea(a) => Some(a), case _ => None }, features);
+        let roads = List.filterMap(one -> match one { case Drawn.ARoad(r) => Some(r), case _ => None }, features);
+        let leading = List.length(List.takeWhile(one -> match one { case Drawn.AnArea(_) => true, case _ => false }, features));
+        if (leading == List.length(areas)) Ok((areas, roads))
+        else Err("features item ${leading + 1} is a road standing before an area, which would be drawn over it")
 
     /// The areas in the order they are drawn, widest first: one out of that order is
     /// drawn over a narrower area it should stand under.
@@ -166,6 +197,6 @@ pub mod Surroundings.File {
         let steps = List.zip(spreads, List.drop(1, spreads));
         match List.zip(List.range(2, List.length(steps) + 2), steps) |> List.find(step -> match step { case (_, (one, next)) => next > one }) {
             case None          => Ok(())
-            case Some((at, _)) => Err("areas item ${at} is wider than the one before it, so it would be drawn over it")
+            case Some((at, _)) => Err("features item ${at} is wider than the area before it, so it would be drawn over it")
         }
 }

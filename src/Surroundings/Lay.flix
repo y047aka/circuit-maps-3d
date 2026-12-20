@@ -122,7 +122,8 @@ pub mod Surroundings.Lay {
 
     /// An answer laid: every way drawn as its kind, through its degrees at the sixth
     /// decimal — a tenth of a metre — with a point that rounds onto the one before it
-    /// dropped, and a way left with fewer than two points dropped whole. A node comes
+    /// dropped. A road left with fewer than two points is dropped whole, and so is an
+    /// area that is no GeoJSON Polygon ring (`ringOf`). A node comes
     /// in an `out geom` answer only where a way names it, inline, so an answer's nodes
     /// and relations are nothing to lay.
     ///
@@ -159,9 +160,35 @@ pub mod Surroundings.Lay {
     def wayOf(way: Element): Option[(Drawn, List[Place])] =
         match drawnAs(way#tags) {
             case Drawn.Dropped => None
+            case Drawn.AsArea(kind) => ringOf(pointsOf(way#line)) |> Option.map(ring -> (Drawn.AsArea(kind), ring))
             case kind =>
                 let at = pointsOf(way#line);
                 if (List.length(at) < 2) None else Some((kind, at))
+        }
+
+    /// A ring as a GeoJSON Polygon holds one: closed, four positions at the least, and
+    /// running counter-clockwise, as RFC 7946 asks of an exterior ring. A way that does
+    /// not close — a part of a lake mapped as a relation's member — bounds no area, and
+    /// a closed way that rounded down to a line or a point covers none.
+    pub def ringOf(at: List[Place]): Option[List[Place]] =
+        match (List.head(at), List.last(at)) {
+            case (Some(first), Some(last)) if List.length(at) >= 4 and first#lon == last#lon and first#lat == last#lat =>
+                Some(if (turning(at) < 0.0) List.reverse(at) else at)
+            case _ => None
+        }
+
+    /// Twice the area a ring encloses, in degrees east by degrees north: positive where it
+    /// runs counter-clockwise, negative where it runs clockwise. Taken about the ring's
+    /// first point, so a building's square metres are not lost against the hundred-odd
+    /// degrees of its longitude.
+    pub def turning(ring: List[Place]): Float64 =
+        match ring {
+            case Nil => 0.0
+            case origin :: _ =>
+                List.zip(ring, List.drop(1, ring))
+                    |> List.foldLeft((sum, pair) -> match pair {
+                        case (a, b) => sum + ((a#lon - origin#lon) * (b#lat - origin#lat) - (b#lon - origin#lon) * (a#lat - origin#lat))
+                    }, 0.0)
         }
 
     /// A way's degrees as they are drawn: each rounded to the sixth decimal, and a point

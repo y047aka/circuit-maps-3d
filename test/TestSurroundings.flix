@@ -122,28 +122,48 @@ pub mod TestSurroundings {
         let ordered = Surroundings.Lay.ordered(square("water", 0.0) :: square("building", 5.0) :: square("parking", 9.0) :: Nil);
         Assert.assertTrue(List.map(one -> one#kind, ordered) == "water" :: "building" :: "parking" :: Nil)
 
+    /// An area's ring is laid as a GeoJSON Polygon holds one: a clockwise ring is turned
+    /// counter-clockwise, and a way that does not close, or closes over fewer than four
+    /// positions, bounds no area and is dropped.
+    @Test
+    def testAnAreaIsAClosedCounterClockwiseRing(): Unit \ Assert =
+        let p = (lon, lat) -> {lon = lon, lat = lat};
+        let clockwise = p(0.0, 0.0) :: p(0.0, 1.0) :: p(1.0, 1.0) :: p(1.0, 0.0) :: p(0.0, 0.0) :: Nil;
+        match Surroundings.Lay.ringOf(clockwise) {
+            case None       => Assert.assertTrueWithMsg(false, "a closed square was dropped")
+            case Some(ring) =>
+                Assert.assertTrue(Surroundings.Lay.turning(ring) > 0.0);
+                Assert.assertTrue(List.get(1, ring)#lon == 1.0 and List.get(1, ring)#lat == 0.0)
+        };
+        Assert.assertTrue(Option.isEmpty(Surroundings.Lay.ringOf(p(0.0, 0.0) :: p(0.0, 1.0) :: p(1.0, 1.0) :: p(1.0, 0.0) :: Nil)));
+        Assert.assertTrue(Option.isEmpty(Surroundings.Lay.ringOf(p(0.0, 0.0) :: p(1.0, 1.0) :: p(0.0, 0.0) :: Nil)))
+
     // ------------------------------------------------------------------ the file
+
+    def square(lon: Float64, lat: Float64, side: Float64): List[Place] =
+        {lon = lon, lat = lat} :: {lon = lon + side, lat = lat} :: {lon = lon + side, lat = lat + side} :: {lon = lon, lat = lat} :: Nil
 
     def sample(): Surroundings.Lay.Surroundings = {
         extent     = {south = 47.90893, west = 0.20075, north = 47.96637, east = 0.25059},
         surveyedAt = Some("2026-12-20T14:08:18Z"),
-        areas      = {kind = "parking", ring = {lon = 0.2, lat = 47.9} :: {lon = 0.21, lat = 47.91} :: Nil}
-                         :: {kind = "building", ring = {lon = 0.2, lat = 47.9} :: {lon = 0.200001, lat = 47.900001} :: Nil}
+        areas      = {kind = "parking", ring = square(0.2, 47.9, 0.01)}
+                         :: {kind = "building", ring = square(0.2, 47.9, 0.000002)}
                          :: Nil,
         lines      = {kind = "major", line = {lon = -0.000001, lat = 47.9} :: {lon = 0.0, lat = 47.95} :: Nil} :: Nil
     }
 
-    /// The keys a consumer's reading asks for, the roads under `lines` and not `roads`,
-    /// and the attribution the data is drawn on.
+    /// A GeoJSON FeatureCollection: the attribution the data is drawn on as its own
+    /// members, each area a Polygon feature and each road a LineString one, the kind in
+    /// their properties.
     @Test
-    def testTheFileCarriesWhatAConsumerReads(): Unit \ Assert =
+    def testTheFileIsAFeatureCollectionOfAreasThenRoads(): Unit \ Assert =
         let written = Surroundings.File.file(sample());
+        Assert.assertTrue(String.contains({substr = "\"type\": \"FeatureCollection\""}, written));
         Assert.assertTrue(String.contains({substr = "\"attribution\": \"© OpenStreetMap contributors\""}, written));
         Assert.assertTrue(String.contains({substr = "\"license\": \"ODbL\""}, written));
-        Assert.assertTrue(String.contains({substr = "\"surveyedAt\": \"2026-12-20T14:08:18Z\""}, written));
-        Assert.assertTrue(String.contains({substr = "\"lines\": ["}, written));
-        Assert.assertTrue(not String.contains({substr = "\"roads\""}, written));
-        Assert.assertTrue(String.contains({substr = "{\"kind\":\"major\",\"line\":[[-0.000001,47.9],[0,47.95]]}"}, written))
+        Assert.assertTrue(String.contains({substr = "\"surveyed_at\": \"2026-12-20T14:08:18Z\""}, written));
+        Assert.assertTrue(String.contains({substr = "{\"type\":\"Feature\",\"properties\":{\"kind\":\"parking\"},\"geometry\":{\"type\":\"Polygon\",\"coordinates\":[[[0.2,47.9],"}, written));
+        Assert.assertTrue(String.contains({substr = "{\"type\":\"Feature\",\"properties\":{\"kind\":\"major\"},\"geometry\":{\"type\":\"LineString\",\"coordinates\":[[-0.000001,47.9],[0,47.95]]}}"}, written))
 
     /// A degree is spelled at the sixth decimal it was laid to, with no zero after its
     /// last digit and never an exponent.
@@ -161,7 +181,7 @@ pub mod TestSurroundings {
         match Surroundings.File.read("sample", Surroundings.File.file(sample())) {
             case Err(problem) => Assert.assertTrueWithMsg(false, problem)
             case Ok(read) =>
-                Assert.assertTrue(List.length(read#areas) == 2);
+                Assert.assertTrue(List.map(one -> one#kind, read#areas) == "parking" :: "building" :: Nil);
                 Assert.assertTrue(List.length(read#lines) == 1);
                 Assert.assertTrue(read#surveyedAt == Some("2026-12-20T14:08:18Z"));
                 Assert.assertTrue(Circuit.extent(read#extent) == Circuit.extent(sample()#extent))
@@ -173,22 +193,30 @@ pub mod TestSurroundings {
             case Err(problem) => problem
         }
 
-    def whole(areas: String, lines: String): String =
-        "{'attribution': '© OpenStreetMap contributors', 'license': 'ODbL',"
-            + " 'extent': {'south': 1, 'west': 2, 'north': 3, 'east': 4},"
-            + " 'areas': [${areas}], 'lines': [${lines}]}"
+    def area(kind: String, ring: String): String =
+        "{'type': 'Feature', 'properties': {'kind': '${kind}'}, 'geometry': {'type': 'Polygon', 'coordinates': [${ring}]}}"
 
-    /// What the profile forbids is refused, naming what: a kind no consumer knows, a way
-    /// of one point, areas out of their drawing order, a file without its attribution.
+    def road(kind: String, line: String): String =
+        "{'type': 'Feature', 'properties': {'kind': '${kind}'}, 'geometry': {'type': 'LineString', 'coordinates': ${line}}}"
+
+    def whole(features: String): String =
+        "{'type': 'FeatureCollection', 'attribution': '© OpenStreetMap contributors', 'license': 'ODbL',"
+            + " 'extent': {'south': 1, 'west': 2, 'north': 3, 'east': 4}, 'features': [${features}]}"
+
+    /// What the profile forbids is refused, naming what: a kind no consumer knows, a road
+    /// of one point, a ring that does not close or runs clockwise, areas out of their
+    /// drawing order, a road before an area, a file without its attribution.
     @Test
     def testTheReadingRefusesWhatTheProfileForbids(): Unit \ Assert =
-        Assert.assertTrue(refusal(whole("", "")) == "");
-        Assert.assertTrue(String.contains({substr = "\"wood\" is no kind"}, refusal(whole("{'kind': 'wood', 'ring': [[0,0],[1,1]]}", ""))));
-        Assert.assertTrue(String.contains({substr = "fewer than two points"}, refusal(whole("", "{'kind': 'minor', 'line': [[0,0]]}"))));
-        Assert.assertTrue(String.contains(
-            {substr = "areas item 2 is wider"},
-            refusal(whole("{'kind': 'building', 'ring': [[0,0],[1,1]]}, {'kind': 'parking', 'ring': [[0,0],[2,2]]}", ""))
-        ));
-        Assert.assertTrue(String.contains({substr = "carries no attribution"}, refusal("{'license': 'ODbL', 'areas': [], 'lines': []}")));
-        Assert.assertTrue(String.contains({substr = "gives no lines"}, refusal(String.replace(src = "'lines'", dst = "'roads'", whole("", "")))))
+        let small = "[[0,0],[1,0],[1,1],[0,0]]";
+        let wide = "[[0,0],[2,0],[2,2],[0,0]]";
+        Assert.assertTrue(refusal(whole("")) == "");
+        Assert.assertTrue(refusal(whole("${area("parking", wide)}, ${area("building", small)}, ${road("minor", "[[0,0],[1,1]]")}")) == "");
+        Assert.assertTrue(String.contains({substr = "\"wood\" is no kind"}, refusal(whole(area("wood", small)))));
+        Assert.assertTrue(String.contains({substr = "fewer than two points"}, refusal(whole(road("minor", "[[0,0]]")))));
+        Assert.assertTrue(String.contains({substr = "not closed over four positions"}, refusal(whole(area("water", "[[0,0],[1,0],[1,1],[0,1]]")))));
+        Assert.assertTrue(String.contains({substr = "runs clockwise"}, refusal(whole(area("water", "[[0,0],[0,1],[1,1],[0,0]]")))));
+        Assert.assertTrue(String.contains({substr = "features item 2 is wider"}, refusal(whole("${area("building", small)}, ${area("parking", wide)}"))));
+        Assert.assertTrue(String.contains({substr = "features item 1 is a road standing before an area"}, refusal(whole("${road("minor", "[[0,0],[1,1]]")}, ${area("building", small)}"))));
+        Assert.assertTrue(String.contains({substr = "carries no attribution"}, refusal("{'type': 'FeatureCollection', 'license': 'ODbL', 'features': []}")))
 }

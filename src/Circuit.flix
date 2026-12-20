@@ -519,7 +519,7 @@ pub mod Circuit {
 
     /// A circuit's surroundings, where a consumer reaches for them by the circuit's word.
     pub def surroundingsOf(circuit: Circuit): String =
-        "${surroundingsDir()}/${circuit#word}.json"
+        "${surroundingsDir()}/${circuit#word}${Geometry.extension()}"
 
     /// The name the spec is authored under in a circuit's own directory.
     pub def specName(): String =
