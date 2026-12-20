@@ -96,7 +96,7 @@ All commands run through the Nix flake, from anywhere in the checkout; paths res
 | `nix run .#geometry -- diff <a.geojson> <b.geojson> [--every <m>] [--svg <out.svg>]` | Two geometries laid against each other in metres |
 | `nix run .#geometry -- elevation <word> [--fetch]` | Sample the surveyed places' heights from the circuit's source |
 | `nix run .#geometry -- probe <lat>,<lon> [--radius <km>]` | Ask OpenStreetMap what relations stand at a place, before a circuit has a config |
-| `nix run .#geometry -- surroundings [<word> ...] [--fetch] [--answer <file>] [--write]` | Read each published surroundings file against the profile and its geometry's box; `--fetch` asks OpenStreetMap now, `--answer` lays from an answer fetched by hand, `--write` lays the file |
+| `nix run .#geometry -- surroundings [<word> ...] [--fetch] [--answer <file>] [--write] [--question]` | Read each published surroundings file against the profile and its geometry's box; `--fetch` asks OpenStreetMap now, `--answer` lays from an answer fetched by hand, `--write` lays the file, `--question` prints what `--fetch` would ask |
 | `nix run .#test` | `flix test` — readings off fixtures, no network, no files written — then `test/check-sources.mjs` |
 | `nix run .#fence` | `survey` over every kept answer, then `regenerate`, then `surroundings`; what CI runs |
 | `nix run .#viewer -- [--base <ref>] [<Vite's flags>]` | The viewer's Vite dev server: the working tree's circuits in 3D at `http://127.0.0.1:8000/` |
@@ -196,7 +196,7 @@ The circuit is named by the URL's fragment (`#le_mans`).
 
 **No answer is kept for them**; the fence reads each file against the profile and its geometry's box instead (`Surroundings.flix` says why).
 
-**To refresh them**, ask again and lay the file down: `surroundings <word> --fetch` alone answers whether today's answer moves the published file, and `--fetch --write` writes it. With no word, `surroundings` reads every circuit. The runners are those of every other question (below). When none of them answers, fetch the same question by hand from any Overpass runner — the box is the file's `extent`, written `south,west,north,east` — and lay from it: `surroundings <word> --answer <file> --write`. `--fetch --answer <file>` keeps what the runner answered at `<file>`, to read.
+**To refresh them**, ask again and lay the file down: `surroundings <word> --fetch` alone answers whether today's answer moves a way in the published file (a `surveyed_at` that moved alone is no change), and `--fetch --write` writes it. With no word, `surroundings` reads every circuit. The runners are those of every other question (below). When none of them answers, fetch by hand from any Overpass runner the question `surroundings <word> --question` prints — the box the geometry asks for today, which is not the published file's `extent` once the lap has moved — and lay from it: `surroundings <word> --answer <file> --write`. `--fetch --answer <file>` keeps what the runner answered at `<file>`, to read.
 
 A runner can answer from a database months old (`Overpass.runners`): a refresh that lands an older `surveyed_at` than the file it replaces is worth asking again.
 

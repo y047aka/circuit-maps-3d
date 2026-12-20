@@ -115,4 +115,18 @@ pub mod TestUsage {
                 case _                            => false
             }
         )
+
+    /// `--question` prints one circuit's question and does nothing else: beside an
+    /// answer, a fetch or a write, or for two circuits, it is refused.
+    @Test
+    def testTheSurroundingsQuestionGoesAlone(): Unit \ Assert =
+        Assert.assertTrue(refusedWith(Surroundings.usage(), Surroundings.arguments("spa" :: "--question" :: "--fetch" :: Nil)));
+        Assert.assertTrue(refusedWith(Surroundings.usage(), Surroundings.arguments("spa" :: "--question" :: "--answer" :: "a.json" :: Nil)));
+        Assert.assertTrue(refusedWith(Surroundings.usage(), Surroundings.arguments("cota" :: "spa" :: "--question" :: Nil)));
+        Assert.assertTrue(
+            match Surroundings.arguments("spa" :: "--question" :: Nil) {
+                case Cli.Args.Parsed.Asked(asked) => asked#question and not asked#fetch
+                case _                            => false
+            }
+        )
 }

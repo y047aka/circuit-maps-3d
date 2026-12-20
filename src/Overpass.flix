@@ -2,7 +2,8 @@
 /// which a kept geometry is drawn from, and the probe's, which decides — before a
 /// circuit has a config — which relation a circuit is.
 ///
-/// Three runners answer one query because a busy one answers 502 or 504. Each runner
+/// Three runners answer one query because a busy one answers 502 or 504, or answers 200
+/// with a remark that it stopped short (`Overpass.Answer.complete`). Each runner
 /// is asked twice, and a runner that failed is left alone longer each time, so
 /// that a run outlasts a runner's moment of being busy.
 ///
@@ -91,8 +92,12 @@ pub mod Overpass {
                 }
         }
 
+    /// One runner asked once. A body that is no whole answer (`Overpass.Answer.complete`) —
+    /// one cut off, or one remarking that the runner stopped short — fails this runner,
+    /// as a 504 would, rather than the run.
     def send(url: String, question: String): Result[String, String] \ Https =
         Service.send(post(url, question), "Overpass")
+            |> Result.flatMap(body -> Overpass.Answer.complete(body) |> Result.mapErr(problem -> "${url}: ${problem}"))
 
     /// One query as a form post, which is what Overpass reads rather than a query in a
     /// URL: an answer of tens of thousands of points is no URL.

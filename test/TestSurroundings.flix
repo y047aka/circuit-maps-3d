@@ -165,6 +165,18 @@ pub mod TestSurroundings {
         Assert.assertTrue(String.contains({substr = "{\"type\":\"Feature\",\"properties\":{\"kind\":\"parking\"},\"geometry\":{\"type\":\"Polygon\",\"coordinates\":[[[0.2,47.9],"}, written));
         Assert.assertTrue(String.contains({substr = "{\"type\":\"Feature\",\"properties\":{\"kind\":\"major\"},\"geometry\":{\"type\":\"LineString\",\"coordinates\":[[-0.000001,47.9],[0,47.95]]}}"}, written))
 
+    /// Two files laid from answers asked on different days differ in their stamp alone,
+    /// and taking the stamp's line out of both leaves the same text: what `--fetch`
+    /// without `--write` compares, so a fetch that moves no way is no verdict.
+    @Test
+    def testTheStampIsAllAnUnmovedRefreshMoves(): Unit \ Assert =
+        let today = Surroundings.File.file(sample());
+        let later = Surroundings.File.file({surveyedAt = Some("2027-01-05T09:00:00Z") | sample()});
+        let unstamped = Surroundings.File.file({surveyedAt = None | sample()});
+        Assert.assertFalse(today == later);
+        Assert.assertEq(expected = Surroundings.unstamped(today), Surroundings.unstamped(later));
+        Assert.assertEq(expected = unstamped, Surroundings.unstamped(today))
+
     /// A degree is spelled at the sixth decimal it was laid to, with no zero after its
     /// last digit and never an exponent.
     @Test

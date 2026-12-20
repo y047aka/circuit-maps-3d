@@ -67,7 +67,7 @@ pub mod Overpass.Answer {
             case Ok(json) =>
                 let root = objectOf(json);
                 match remarked(root) {
-                    case Some(remark) => Err("the runner remarked \"${remark}\": its elements are what it reached before it stopped, not the answer")
+                    case Some(remark) => Err(cutShort(remark))
                     case None =>
                         array("elements", root)
                             |> Result.traverse(elementOf)
@@ -75,11 +75,28 @@ pub mod Overpass.Answer {
                 }
         }
 
+    /// A runner's body, kept as it came only where it reads whole: JSON from end to end
+    /// — a body cut off half way is not — and carrying no remark. `Overpass`'s walk asks
+    /// this of every body, so a runner that stopped short is a runner that failed, and
+    /// the next one is asked.
+    pub def complete(text: String): Result[String, String] =
+        match Util.Json.parse(text) {
+            case Err(problem) => Err("${problem}")
+            case Ok(json) =>
+                match remarked(objectOf(json)) {
+                    case Some(remark) => Err(cutShort(remark))
+                    case None         => Ok(text)
+                }
+        }
+
+    def cutShort(remark: String): String =
+        "the runner remarked \"${remark}\": its elements are what it reached before it stopped, not the answer"
+
     /// What a runner says beside its elements when it stopped short of the answer: a
     /// query that ran out of time or memory still answers 200, in JSON, with the
     /// elements it had reached and a `remark` saying why it stopped. Read as an answer,
     /// that is a survey with a hole in it — a box with half its buildings — so a remark
-    /// refuses the answer, and the run fails naming it rather than laying the hole.
+    /// refuses the answer, here and in `complete`.
     def remarked(root: Map[String, Json]): Option[String] =
         match Map.get("remark", root) {
             case Some(Json.JString(spelled)) => Some(spelled)

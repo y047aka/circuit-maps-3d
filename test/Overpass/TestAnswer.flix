@@ -98,6 +98,17 @@ pub mod Overpass.TestAnswer {
             case Err(problem) => Assert.assertTrue(String.contains({substr = "runtime error: Query timed out"}, problem))
         }
 
+    /// The walk asks `complete` of every runner's body, so the same remark fails that runner
+    /// and the next one is asked; a body cut off half way fails it the same way, and a
+    /// whole one passes through as it came, byte for byte.
+    @Test
+    def testOnlyAWholeBodyIsKeptFromARunner(): Unit \ Assert =
+        let cut = json("{'elements': [], 'remark': 'runtime error: out of memory'}");
+        let whole = json("{'elements': []}");
+        Assert.assertTrue(Result.isErr(Overpass.Answer.complete(cut)));
+        Assert.assertTrue(Result.isErr(Overpass.Answer.complete("{\"elements\": [")));
+        Assert.assertEq(expected = Ok(whole), Overpass.Answer.complete(whole))
+
     /// One shape answers both questions, and the question decides the slots: what the
     /// survey asks carries a node's degrees and a way's node refs and no line, which is
     /// what a lap is chained out of.

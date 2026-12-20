@@ -5,9 +5,11 @@
 ///     nix run .#geometry -- surroundings [<circuit> ...]
 ///     nix run .#geometry -- surroundings <circuit> --fetch [--answer <overpass.json>] [--write]
 ///     nix run .#geometry -- surroundings <circuit> --answer <overpass.json> [--write]
+///     nix run .#geometry -- surroundings <circuit> --question
 ///
 /// The box is the published geometry's (`Surroundings.Lay.extentOf`), so the geometry is
-/// laid first.
+/// laid first. `--question` prints what `--fetch` would ask, box and all, and asks
+/// nothing: what a hand-fetched answer must answer for `--answer` to lay it.
 ///
 /// No answer is kept beside a circuit for these. An answer of every way round Le Mans is
 /// some 6 MB of tags no drawing reads, and the surroundings are not fenced to the byte as
@@ -36,7 +38,8 @@ pub mod Surroundings {
         circuits = List[Circuit],
         answer   = Option[String],
         fetch    = Bool,
-        write    = Bool
+        write    = Bool,
+        question = Bool
     }
 
     // ------------------------------------------------------------------- the command
@@ -52,13 +55,15 @@ pub mod Surroundings {
             scanned#words,
             Cli.Args.lastNamed(answerNamed, scanned#options),
             List.exists(setting -> setting == Setting.Fetch, scanned#options),
-            List.exists(setting -> setting == Setting.Writing, scanned#options)
+            List.exists(setting -> setting == Setting.Writing, scanned#options),
+            List.exists(setting -> setting == Setting.Question, scanned#options)
         )
 
     enum Setting with Eq {
         case Answer(String)
         case Fetch
         case Help
+        case Question
         case Writing
     }
 
@@ -78,6 +83,12 @@ pub mod Surroundings {
         } ::
         {
             optionIds     = Nil,
+            optionNames   = "question" :: Nil,
+            argDescriptor = ArgDescr.NoArg(Setting.Question),
+            explanation   = "print the question --fetch would ask, and ask nothing"
+        } ::
+        {
+            optionIds     = Nil,
             optionNames   = "write" :: Nil,
             argDescriptor = ArgDescr.NoArg(Setting.Writing),
             explanation   = "lay the surroundings file down instead of answering\nwhether the published one is what the answer draws"
@@ -94,8 +105,8 @@ pub mod Surroundings {
 
     /// An answer is one circuit's, so a run naming one names one circuit; and a run
     /// laying files down lays them from an answer, so `--write` asks for one, fetched or
-    /// named.
-    def complete(named: List[String], answer: Option[String], fetch: Bool, write: Bool): Result[ArgsError, Request] =
+    /// named. A question printed is one circuit's too, and is all its run does.
+    def complete(named: List[String], answer: Option[String], fetch: Bool, write: Bool, question: Bool): Result[ArgsError, Request] =
         match answer {
             case Some(path) if Cli.Args.isFlag(path) =>
                 Err(ArgsError.ParseErrors("--answer names no file to read" :: Nil))
@@ -103,18 +114,22 @@ pub mod Surroundings {
                 match Regenerate.picked(named) {
                     case Err(problem) => Err(ArgsError.ParseErrors(problem :: Nil))
                     case Ok(chosen) =>
-                        if (Option.nonEmpty(answer) and List.length(chosen) != 1)
+                        if (question and (fetch or write or Option.nonEmpty(answer)))
+                            Err(ArgsError.ParseErrors("--question asks nothing and lays nothing: it goes alone." :: Nil))
+                        else if (question and List.length(chosen) != 1)
+                            Err(ArgsError.ParseErrors("--question is one circuit's question: name that one circuit." :: Nil))
+                        else if (Option.nonEmpty(answer) and List.length(chosen) != 1)
                             Err(ArgsError.ParseErrors("--answer is one circuit's answer: name that one circuit." :: Nil))
                         else if (write and not fetch and Option.isEmpty(answer))
                             Err(ArgsError.ParseErrors("--write lays the surroundings from an answer: --fetch one, or name one with --answer." :: Nil))
                         else
-                            Ok({circuits = chosen, answer = answer, fetch = fetch, write = write})
+                            Ok({circuits = chosen, answer = answer, fetch = fetch, write = write, question = question})
                 }
         }
 
     pub def usage(): String =
         Util.GetOpt.usageInfo(
-            "usage: nix run .#geometry -- surroundings [<circuit> ...] [--fetch] [--answer <overpass.json>] [--write]",
+            "usage: nix run .#geometry -- surroundings [<circuit> ...] [--fetch] [--answer <overpass.json>] [--write] [--question]",
             optionDescrs()
         )
 
@@ -135,7 +150,9 @@ pub mod Surroundings {
     /// the circuits beside it are walked.
     pub def asking(asked: Request): Outcome \ { IO, Clock, Console } =
         let walked =
-            if (asked#fetch or Option.nonEmpty(asked#answer))
+            if (asked#question)
+                Result.traverse(circuit -> boxOf(circuit) |> Result.map(box -> (true, questionOf(box) :: Nil)), asked#circuits)
+            else if (asked#fetch or Option.nonEmpty(asked#answer))
                 Result.traverse(laidAnew(asked), asked#circuits)
             else
                 forM(
@@ -164,6 +181,11 @@ pub mod Surroundings {
             frame   <- parallelOf(circuit#file, spelled) |> Result.mapErr(CliError.Reading);
             box     <- Surroundings.Lay.extentOf(line#coords, frame) |> Result.mapErr(problem -> CliError.Reading("${circuit#file}: ${problem}"))
         ) yield box
+
+    /// What `--fetch` asks of the runners for a box: the one spelling, so an answer
+    /// fetched by hand from it lays as one fetched here would.
+    pub def questionOf(box: Box): String =
+        Overpass.Query.surroundings(Circuit.extent(box))
 
     /// The parallel the geometry's frame scales east and west at.
     def parallelOf(name: String, spelled: String): Result[String, Float64] =
@@ -241,7 +263,7 @@ pub mod Surroundings {
     def answerText(asked: Request, circuit: Circuit, box: Box): Result[CliError, String] \ { IO, Clock, Console } =
         if (asked#fetch)
             forM(
-                spelled <- Service.paced(() -> Overpass.ask(Overpass.Query.surroundings(Circuit.extent(box))))
+                spelled <- Service.paced(() -> Overpass.ask(questionOf(box)))
                     |> Result.mapErr(problem -> CliError.Reading("${circuit#word}: ${problem}"));
                 _ <- match asked#answer {
                     case None       => Ok(())
@@ -254,6 +276,9 @@ pub mod Surroundings {
                 case None       => Err(CliError.Reading("${circuit#word}: no answer to lay from"))
             }
 
+    /// The laid file against the published one, line for line but the stamp: every answer
+    /// asked today carries today's `surveyed_at`, so a byte comparison would call every
+    /// fetch a change. A stamp that moved alone is said, and holds.
     def landed(asked: Request, circuit: Circuit, written: String, laid: Surroundings): Result[CliError, (Bool, List[String])] \ IO =
         let at = Circuit.surroundingsOf(circuit);
         if (asked#write)
@@ -266,15 +291,24 @@ pub mod Surroundings {
                 case Ok(true) =>
                     Cli.Errors.readFile(at)
                         |> Result.map(served ->
-                            if (served == written)
-                                (true, "${circuit#word}: the published surroundings are what the answer draws, way for way" :: Nil)
-                            else
+                            let (drawn, kept) = (unstamped(written), unstamped(served));
+                            if (drawn == kept) {
+                                let moved = if (served == written) "" else " (only its surveyed_at moves)";
+                                (true, "${circuit#word}: the published surroundings are what the answer draws, way for way${moved}" :: Nil)
+                            } else
                                 (false,
                                     "${circuit#word}: the answer draws ${counted(laid)}, not the published file"
-                                        :: "  ${Survey.firstPart(written, served)}"
+                                        :: "  ${Survey.firstPart(drawn, kept)}"
                                         :: Nil)
                         )
             }
+
+    /// A file's text with its `surveyed_at` line taken out: the line `Surroundings.File`
+    /// writes the stamp on alone.
+    pub def unstamped(text: String): String =
+        String.splitOn({substr = "\n"}, text)
+            |> List.filter(line -> not String.startsWith({prefix = "  \"surveyed_at\":"}, line))
+            |> String.intercalate("\n")
 
     /// What a file holds, in the words a run reports it in.
     def counted(laid: Surroundings): String =
