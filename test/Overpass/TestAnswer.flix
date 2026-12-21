@@ -99,7 +99,8 @@ pub mod Overpass.TestAnswer {
         }
 
     /// The walk asks `complete` of every runner's body, so the same remark fails that runner
-    /// and the next one is asked; a body cut off half way fails it the same way, and a
+    /// and the next one is asked at once (`Overpass.onward`); a body cut off half way
+    /// fails it too, and a
     /// whole one passes through as it came, byte for byte.
     @Test
     def testOnlyAWholeBodyIsKeptFromARunner(): Unit \ Assert =

@@ -303,12 +303,15 @@ pub mod Surroundings {
                         )
             }
 
-    /// A file's text with its `surveyed_at` line taken out: the line `Surroundings.File`
-    /// writes the stamp on alone.
+    /// A file's text with its stamp blanked: the line `Surroundings.File` writes
+    /// `surveyed_at` on alone keeps its place and loses its value, so a line two files
+    /// part at is numbered as it stands in the published file.
     pub def unstamped(text: String): String =
         String.splitOn({substr = "\n"}, text)
-            |> List.filter(line -> not String.startsWith({prefix = "  \"surveyed_at\":"}, line))
+            |> List.map(line -> if (String.startsWith({prefix = stampLine()}, line)) "${stampLine()} …," else line)
             |> String.intercalate("\n")
+
+    def stampLine(): String = "  \"surveyed_at\":"
 
     /// What a file holds, in the words a run reports it in.
     def counted(laid: Surroundings): String =

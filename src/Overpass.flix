@@ -5,7 +5,8 @@
 /// Three runners answer one query because a busy one answers 502 or 504, or answers 200
 /// with a remark that it stopped short (`Overpass.Answer.complete`). Each runner
 /// is asked twice, and a runner that failed is left alone longer each time, so
-/// that a run outlasts a runner's moment of being busy.
+/// that a run outlasts a runner's moment of being busy; a runner that stopped short is
+/// not asked again, and the next is asked at once (`onward`).
 ///
 /// What is asked is `Overpass.Query`'s and what comes back is `Overpass.Answer`'s; this
 /// module is the walking of the runners. The pace between the asks and the reading of
@@ -80,24 +81,28 @@ pub mod Overpass {
             case entry :: rest =>
                 match entry {
                     case (url, at) =>
-                        match send(url, question) {
-                            case Ok(answer) => Ok(answer)
+                        match Service.send(post(url, question), "Overpass") {
                             case Err(problem) =>
                                 if (not List.isEmpty(rest))
                                     Net.HttpLayer.sleep(Duration.toMillis(backoff(at)))
                                 else
                                     ();
                                 walk(rest, question, problem)
+                            case Ok(body) =>
+                                match Overpass.Answer.complete(body) {
+                                    case Ok(answer) => Ok(answer)
+                                    case Err(problem) => walk(onward(url, rest), question, "${url}: ${problem}")
+                                }
                         }
                 }
         }
 
-    /// One runner asked once. A body that is no whole answer (`Overpass.Answer.complete`) —
-    /// one cut off, or one remarking that the runner stopped short — fails this runner,
-    /// as a 504 would, rather than the run.
-    def send(url: String, question: String): Result[String, String] \ Https =
-        Service.send(post(url, question), "Overpass")
-            |> Result.flatMap(body -> Overpass.Answer.complete(body) |> Result.mapErr(problem -> "${url}: ${problem}"))
+    /// The attempts left once a runner has answered 200 with a remark that it stopped
+    /// short (`Overpass.Answer.complete`): the next runner's, at once. A 502 or a 504 is a
+    /// moment of being busy, worth the backoff and a second try; a query that ran out of
+    /// time or memory runs out of it again on the same runner, a whole timeout later.
+    pub def onward(url: String, rest: List[(String, Int32)]): List[(String, Int32)] =
+        List.filter(entry -> fst(entry) != url, rest)
 
     /// One query as a form post, which is what Overpass reads rather than a query in a
     /// URL: an answer of tens of thousands of points is no URL.
