@@ -82,24 +82,31 @@ pub mod Overpass {
                 match entry {
                     case (url, at) =>
                         match Service.send(post(url, question), "Overpass") {
-                            case Err(problem) =>
-                                if (not List.isEmpty(rest))
-                                    Net.HttpLayer.sleep(Duration.toMillis(backoff(at)))
-                                else
-                                    ();
-                                walk(rest, question, problem)
+                            case Err(problem) => again(at, rest, question, problem)
                             case Ok(body) =>
                                 match Overpass.Answer.complete(body) {
-                                    case Ok(answer) => Ok(answer)
-                                    case Err(problem) => walk(onward(url, rest), question, "${url}: ${problem}")
+                                    case Overpass.Answer.Body.Whole(answer)         => Ok(answer)
+                                    case Overpass.Answer.Body.Broken(problem)       => again(at, rest, question, "${url}: ${problem}")
+                                    case Overpass.Answer.Body.StoppedShort(problem) => walk(onward(url, rest), question, "${url}: ${problem}")
                                 }
                         }
                 }
         }
 
+    /// A runner that failed for a moment — a 502, a 504, a body cut off on the way — is
+    /// left alone for the backoff, and the walk goes on at the next attempt, its own
+    /// second or the next runner's first.
+    def again(at: Int32, rest: List[(String, Int32)], question: String, problem: String): Result[String, String] \ { IO, Https } =
+        if (not List.isEmpty(rest))
+            Net.HttpLayer.sleep(Duration.toMillis(backoff(at)))
+        else
+            ();
+        walk(rest, question, problem)
+
     /// The attempts left once a runner has answered 200 with a remark that it stopped
     /// short (`Overpass.Answer.complete`): the next runner's, at once. A 502 or a 504 is a
-    /// moment of being busy, worth the backoff and a second try; a query that ran out of
+    /// moment of being busy and a body cut off on the way is a moment of the network, each
+    /// worth the backoff and a second try (`again`); a query that ran out of
     /// time or memory runs out of it again on the same runner, a whole timeout later.
     pub def onward(url: String, rest: List[(String, Int32)]): List[(String, Int32)] =
         List.filter(entry -> fst(entry) != url, rest)

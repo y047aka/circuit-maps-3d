@@ -75,17 +75,23 @@ pub mod Overpass.Answer {
                 }
         }
 
-    /// A runner's body, kept as it came only where it reads whole: JSON from end to end
-    /// — a body cut off half way is not — and carrying no remark. `Overpass`'s walk asks
-    /// this of every body, so a runner that stopped short is a runner that failed, and
-    /// the next one is asked.
-    pub def complete(text: String): Result[String, String] =
+    /// What a runner's body is, read whole before it is kept: the answer, as it came; a
+    /// body cut off half way, which is no JSON from end to end; or a body carrying a
+    /// remark that the runner stopped short. `Overpass`'s walk asks this of every body
+    /// and treats the two failures apart (`Overpass.onward`).
+    pub enum Body with Eq, ToString {
+        case Whole(String)
+        case Broken(String)
+        case StoppedShort(String)
+    }
+
+    pub def complete(text: String): Body =
         match Util.Json.parse(text) {
-            case Err(problem) => Err("${problem}")
+            case Err(problem) => Body.Broken("${problem}")
             case Ok(json) =>
                 match remarked(objectOf(json)) {
-                    case Some(remark) => Err(cutShort(remark))
-                    case None         => Ok(text)
+                    case Some(remark) => Body.StoppedShort(cutShort(remark))
+                    case None         => Body.Whole(text)
                 }
         }
 

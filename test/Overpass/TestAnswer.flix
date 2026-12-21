@@ -98,17 +98,23 @@ pub mod Overpass.TestAnswer {
             case Err(problem) => Assert.assertTrue(String.contains({substr = "runtime error: Query timed out"}, problem))
         }
 
-    /// The walk asks `complete` of every runner's body, so the same remark fails that runner
-    /// and the next one is asked at once (`Overpass.onward`); a body cut off half way
-    /// fails it too, and a
-    /// whole one passes through as it came, byte for byte.
+    /// The walk asks `complete` of every runner's body. A remark sends it to the next
+    /// runner at once (`Overpass.onward`); a body cut off half way is a moment of the
+    /// network, tried again; a whole one passes through as it came, byte for byte.
     @Test
     def testOnlyAWholeBodyIsKeptFromARunner(): Unit \ Assert =
         let cut = json("{'elements': [], 'remark': 'runtime error: out of memory'}");
         let whole = json("{'elements': []}");
-        Assert.assertTrue(Result.isErr(Overpass.Answer.complete(cut)));
-        Assert.assertTrue(Result.isErr(Overpass.Answer.complete("{\"elements\": [")));
-        Assert.assertEq(expected = Ok(whole), Overpass.Answer.complete(whole))
+        Assert.assertEq(expected = "StoppedShort", kindOf(Overpass.Answer.complete(cut)));
+        Assert.assertEq(expected = "Broken", kindOf(Overpass.Answer.complete("{\"elements\": [")));
+        Assert.assertEq(expected = Overpass.Answer.Body.Whole(whole), Overpass.Answer.complete(whole))
+
+    def kindOf(body: Overpass.Answer.Body): String =
+        match body {
+            case Overpass.Answer.Body.Whole(_)        => "Whole"
+            case Overpass.Answer.Body.Broken(_)       => "Broken"
+            case Overpass.Answer.Body.StoppedShort(_) => "StoppedShort"
+        }
 
     /// One shape answers both questions, and the question decides the slots: what the
     /// survey asks carries a node's degrees and a way's node refs and no line, which is
