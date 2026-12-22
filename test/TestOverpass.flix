@@ -70,7 +70,7 @@ pub mod TestOverpass {
             run {
                 Service.sparing(406, url -> Ref.put(url :: Ref.get(told), told), () -> {
                     foreach (url <- first :: second :: first :: second :: first :: Nil)
-                        discard Service.sendTelling(HttpRequest.get(url), "Overpass")
+                        discard Service.send(HttpRequest.get(url), "Overpass")
                 })
             } with handler Https {
                 def request(req, k) =

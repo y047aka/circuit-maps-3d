@@ -6,7 +6,7 @@ Each circuit's inputs — the spec the geometry was laid from, and the evidence 
 
 | Word | Circuit | Heights |
 | --- | --- | --- |
-| `barcelona` | Circuit de Barcelona-Catalunya | ICGC MET-2 |
+| `barcelona` | Circuit de Barcelona-Catalunya | ICGC terrain model, 2 m |
 | `cota` | Circuit of the Americas | USGS 3DEP |
 | `fuji` | Fuji Speedway | GSI |
 | `imola` | Autodromo Internazionale Enzo e Dino Ferrari | Emilia-Romagna DTM |
@@ -47,7 +47,7 @@ One `FeatureCollection` in EPSG:4326, holding:
   - `metres` — point for point, how far round the lap each stands, in the published metres;
   - `sectors` — the stretches the map's intermediate lines imply (three, or four at Suzuka), and the map they came from, where the map gives them;
   - `frame` — the origin and parallel every point is projected through to metres; a consumer projecting the degrees itself uses this frame rather than choosing its own (`src/Geodesy.flix`, on a sphere of 6,371,008.8 m);
-  - where the circuit has heights, `elevation` — their source, licence and datum — and `elevation_m`, point for point, the height of each.
+  - where the circuit has heights, `elevation` — their source, licence and datum, and an `attribution` where the source's terms ask for a sentence to be shown — and `elevation_m`, point for point, the height of each.
 - one `pit_lane` `LineString`, with no metres, and `elevation_m` where the outline carries heights.
 
 `src/Geometry/Write.flix` is the writer and `src/Geometry.flix` the reader that refuses what the profile forbids: metres not ascending to the published lap, sectors not adding up to it, a height per point where a file carries any.
@@ -159,6 +159,8 @@ To settle it from a race: on the West Straight a car covers 110 m in about 1.3 s
 ## The heights
 
 `elevation <word> --fetch` samples the places a survey walks (`Elevation.placesOf`) from the source the circuit's config names, and keeps the source's own values as `circuits/<word>/elevation.json`.
+**A place whose height is kept is not asked for again**, and a run that fails half way keeps what it got: `--fetch` again asks for the rest. To sample a whole circuit anew, as when its source publishes a newer model, delete the file first.
+A source that refuses a request (a 4xx) is not asked again; one that answers 429 is left alone for as long as its `Retry-After` says, or 30 seconds.
 The survey and the fence read them as they read the kept answer; how they are despiked, smoothed and thinned is `Survey.laidOut`'s, and a circuit keeping none is drawn without heights.
 
 **São Paulo's source is a point cloud no service answers a place of**, so `--fetch` reads every one of the city's 5,544 LiDAR tiles' headers to find the few the lap stands on, then streams those through `laszip4j` (LGPL-2.1) and keeps only the ground returns near a place; no tile is written to disk.

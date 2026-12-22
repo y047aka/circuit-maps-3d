@@ -4,7 +4,8 @@
 ///
 /// What is sampled is `placesOf`'s; a height is a source's reading at one of those places,
 /// never one interpolated here between two of them. ICGC and GSI answer one place per
-/// request, so sampling Barcelona takes some twenty minutes and Fuji thirty.
+/// request, so sampling Barcelona takes some twenty minutes and Fuji thirty; a place whose
+/// height is kept is not asked again.
 ///
 /// The samples are keyed by the degrees they were asked at, spelled as the geometry file
 /// spells them. An answer re-fetched with a node moved leaves that node unsampled, and the
@@ -41,12 +42,14 @@ pub mod Elevation {
     }
 
     /// What a source says of itself, in the kept file and, less the service, in the
-    /// geometry.
+    /// geometry. `attribution` is the sentence a source's terms ask for where they ask for
+    /// more than its name and its licence.
     pub type alias Dataset = {
-        name    = String,
-        license = String,
-        datum   = String,
-        service = String
+        name        = String,
+        license     = String,
+        attribution = Option[String],
+        datum       = String,
+        service     = String
     }
 
     /// Every source, in no order a reader depends on.
@@ -59,54 +62,64 @@ pub mod Elevation {
 
     pub def datasetOf(source: Source): Dataset = match source {
         case Source.Usgs3dep => {
-            name    = "USGS 3D Elevation Program (3DEP), best available",
-            license = "public domain",
-            datum   = "NAVD88",
-            service = "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer"
+            name        = "USGS 3D Elevation Program (3DEP), best available",
+            license     = "public domain",
+            attribution = None,
+            datum       = "NAVD88",
+            service     = "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer"
         }
+        // The licence asks for the source and the date of its last update, or a link to it;
+        // the service states no date.
         case Source.IgnLidarHd => {
-            name    = "IGN LiDAR HD, MNT (© IGN)",
-            license = "Licence Ouverte 2.0",
-            datum   = "NGF-IGN69",
-            service = Elevation.Geopf.service()
+            name        = "IGN LiDAR HD, MNT (© IGN)",
+            license     = "Licence Ouverte 2.0",
+            attribution = Some("Source : IGN, LiDAR HD (https://geoservices.ign.fr/lidarhd), données transformées par circuit-maps-3d"),
+            datum       = "NGF-IGN69",
+            service     = Elevation.Geopf.service()
         }
         case Source.IcgcMet2 => {
-            name    = "MET-2 (© Institut Cartogràfic i Geològic de Catalunya)",
-            license = "CC BY 4.0",
-            datum   = "mean sea level at Alicante",
-            service = Elevation.Icgc.service()
+            name        = "Model d'elevacions del terreny 2 m, LiDAR 2008-2011 (© Institut Cartogràfic i Geològic de Catalunya)",
+            license     = "CC BY 4.0",
+            attribution = None,
+            datum       = "mean sea level at Alicante",
+            service     = Elevation.Icgc.service()
         }
         case Source.LombardiaDtm5 => {
-            name    = "DTM 5x5 (© Regione Lombardia)",
-            license = "CC BY 4.0",
-            datum   = "Genova 1942",
-            service = "https://www.cartografia.servizirl.it/arcgis2/rest/services/BaseMap/DTM5_RL_img/ImageServer"
+            name        = "DTM 5x5 (© Regione Lombardia)",
+            license     = "CC BY 4.0",
+            attribution = None,
+            datum       = "Genova 1942",
+            service     = "https://www.cartografia.servizirl.it/arcgis2/rest/services/BaseMap/DTM5_RL_img/ImageServer"
         }
         case Source.GsiDem => {
-            name    = "GSI digital elevation model (© 国土地理院)",
-            license = "GSI content terms of use (CC BY 4.0 compatible)",
-            datum   = "Tokyo Bay mean sea level",
-            service = Elevation.Gsi.service()
+            name        = "GSI digital elevation model (© 国土地理院)",
+            license     = "PDL1.0 (CC BY 4.0 compatible)",
+            attribution = Some("出典：「標高API」（国土地理院）（https://maps.gsi.go.jp/development/elevation_s.html）、PDL1.0（https://www.digital.go.jp/resources/open_data/public_data_license_v1.0）。circuit-maps-3d が加工して作成"),
+            datum       = "Tokyo Bay mean sea level",
+            service     = Elevation.Gsi.service()
         }
         case Source.WalloniaMnt => {
-            name    = "Relief de la Wallonie, MNT 2021-2022 (© SPW)",
-            license = "CC BY 4.0",
-            datum   = "Deuxième Nivellement Général",
-            service = Elevation.Wallonie.service()
+            name        = "Relief de la Wallonie, MNT 2021-2022 (© SPW)",
+            license     = "CC BY 4.0",
+            attribution = None,
+            datum       = "Deuxième Nivellement Général",
+            service     = Elevation.Wallonie.service()
         }
         // Its metadata (MetasfERa `r_emiro:2022-07-04T145319`) names no vertical datum.
         case Source.EmiliaRomagnaDtm => {
-            name    = "DTM 0,5x0,5m - RER 2022 (© Regione Emilia-Romagna)",
-            license = "CC BY 4.0",
-            datum   = "unstated",
-            service = "https://servizigis.regione.emilia-romagna.it/arcgis/rest/services/public/DtmRER2022/ImageServer"
+            name        = "DTM 0,5x0,5m - RER 2022 (© Regione Emilia-Romagna)",
+            license     = "CC BY 4.0",
+            attribution = None,
+            datum       = "unstated",
+            service     = "https://servizigis.regione.emilia-romagna.it/arcgis/rest/services/public/DtmRER2022/ImageServer"
         }
         // Its licence and vertical datum are not yet confirmed.
         case Source.PmspLidar2017 => {
-            name    = "Mapa 3D Digital da Cidade, LiDAR 2017, ground returns (© Prefeitura de São Paulo)",
-            license = "unconfirmed",
-            datum   = "unstated",
-            service = "https://laz-m3dc-pmsp.s3.sa-east-1.amazonaws.com"
+            name        = "Mapa 3D Digital da Cidade, LiDAR 2017, ground returns (© Prefeitura de São Paulo)",
+            license     = "unconfirmed",
+            attribution = None,
+            datum       = "unstated",
+            service     = "https://laz-m3dc-pmsp.s3.sa-east-1.amazonaws.com"
         }
     }
 
@@ -128,9 +141,11 @@ pub mod Elevation {
         resolution = Float64
     }
 
-    /// The kept samples, read: the heights by the degrees they were asked at.
+    /// The kept samples, read: as they are kept, and their heights by the degrees they
+    /// were asked at.
     pub type alias Kept = {
         dataset = Dataset,
+        samples = List[Sample],
         heights = Map[String, Float64]
     }
 
@@ -192,7 +207,11 @@ pub mod Elevation {
     /// The kept file as it is written: what the source says of itself, then one sample
     /// per line, in the order the places were asked in.
     pub def written(dataset: Dataset, samples: List[Sample]): String =
-        let head = "{\"source\": ${Geometry.Write.text(dataset#name)}, \"license\": ${Geometry.Write.text(dataset#license)}, \"datum\": ${Geometry.Write.text(dataset#datum)}, \"service\": ${Geometry.Write.text(dataset#service)}, \"samples\": [\n";
+        let attribution = match dataset#attribution {
+            case Some(sentence) => "\"attribution\": ${Geometry.Write.text(sentence)}, "
+            case None           => ""
+        };
+        let head = "{\"source\": ${Geometry.Write.text(dataset#name)}, \"license\": ${Geometry.Write.text(dataset#license)}, ${attribution}\"datum\": ${Geometry.Write.text(dataset#datum)}, \"service\": ${Geometry.Write.text(dataset#service)}, \"samples\": [\n";
         let lines = List.map(sampleLine, samples) |> String.intercalate(",\n");
         "${head}${lines}\n]}\n"
 
@@ -213,8 +232,9 @@ pub mod Elevation {
                     service <- wordAt("service", root);
                     samples <- samplesAt(root)
                 ) yield {
-                    dataset = {name = name, license = license, datum = datum, service = service},
-                    heights = List.toMap(samples)
+                    dataset = {name = name, license = license, attribution = Geometry.word("attribution", root), datum = datum, service = service},
+                    samples = samples,
+                    heights = samples |> List.map(each -> (keyOf(each#place), each#metres)) |> List.toMap
                 }
             case Ok(_) => Err("the kept elevation is no JSON object")
         }
@@ -222,7 +242,7 @@ pub mod Elevation {
     def wordAt(key: String, root: Map[String, Json]): Result[String, String] =
         Option.toOk("the kept elevation names no ${key}", Geometry.word(key, root))
 
-    def samplesAt(root: Map[String, Json]): Result[String, List[(String, Float64)]] =
+    def samplesAt(root: Map[String, Json]): Result[String, List[Sample]] =
         match Map.get("samples", root) {
             case Some(Json.JArray(items)) =>
                 List.zip(List.range(1, Vector.length(items) + 1), Vector.toList(items))
@@ -230,12 +250,12 @@ pub mod Elevation {
             case _ => Err("the kept elevation holds no samples")
         }
 
-    def keptSample(at: Int32, json: Json): Result[String, (String, Float64)] =
+    def keptSample(at: Int32, json: Json): Result[String, Sample] =
         match json {
             case Json.JObject(members) =>
                 let number = key -> Map.get(key, members) |> Option.flatMap(Geometry.number);
                 match (number("lon"), number("lat"), number("metres")) {
-                    case (Some(lon), Some(lat), Some(metres)) => Ok((keyOf({lon = lon, lat = lat}), metres))
+                    case (Some(lon), Some(lat), Some(metres)) => Ok({place = {lon = lon, lat = lat}, metres = metres, resolution = number("resolution_m") |> Option.getWithDefault(0.0)})
                     case _ => Err("the kept elevation's sample ${at} is not a place and a height")
                 }
             case _ => Err("the kept elevation's sample ${at} is not a place and a height")
@@ -243,9 +263,48 @@ pub mod Elevation {
 
     // ---------------------------------------------------------------- the asking
 
-    /// Every place asked of the circuit's source.
-    def ask(source: Source, places: List[Place]): Result[String, List[Sample]] \ { IO, Clock } =
-        Service.paced(() -> match source {
+    /// The height of each of `places`: the one `have` holds, or else the source's, asked a
+    /// step at a time. What there is after each step is handed to `keep`, so that a run
+    /// that fails half way has its answers kept and the next asks only for the rest.
+    pub def gathered(places: List[Place], have: List[Sample], step: Int32, sample: List[Place] -> Result[String, List[Sample]] \ ef1, keep: List[Sample] -> Result[String, Unit] \ ef2): Result[String, List[Sample]] \ ef1 + ef2 =
+        let held = samples -> samples |> List.map(each -> (keyOf(each#place), each)) |> List.toMap;
+        let kept = held(have);
+        let wanting = List.filter(at -> not Map.memberOf(keyOf(at), kept), places);
+        def go(steps, all) = match steps {
+            case Nil => Ok(all)
+            case some :: more =>
+                match sample(some) {
+                    case Err(problem) =>
+                        let got = List.count(at -> Map.memberOf(keyOf(at), all), places);
+                        Err("${problem} (${got} of ${List.length(places)} places have a height kept: `--fetch` again asks for the rest)")
+                    case Ok(samples) =>
+                        let now = Map.union(held(samples), all);
+                        match keep(List.map(snd, Map.toList(now))) {
+                            case Err(problem) => Err(problem)
+                            case Ok(_)        => go(more, now)
+                        }
+                }
+        };
+        go(batches(step, wanting), kept)
+            |> Result.map(all -> List.filterMap(at -> Map.get(keyOf(at), all), places))
+
+    /// The places asked for between two keepings: a request's worth of a source that takes
+    /// many at once, a minute's of one that takes one, and all of São Paulo's, whose tiles
+    /// are read through once however many places stand on them.
+    def stepOf(source: Source): Int32 = match source {
+        case Source.Usgs3dep         => Elevation.ArcGis.batch()
+        case Source.LombardiaDtm5    => Elevation.ArcGis.batch()
+        case Source.EmiliaRomagnaDtm => Elevation.ArcGis.batch()
+        case Source.IgnLidarHd       => Elevation.Geopf.batch()
+        case Source.IcgcMet2         => 40
+        case Source.GsiDem           => 40
+        case Source.WalloniaMnt      => 40
+        case Source.PmspLidar2017    => Int32.maxValue()
+    }
+
+    /// Some places asked of the circuit's source.
+    def ask(source: Source, places: List[Place]): Result[String, List[Sample]] \ { IO, Net.Https.Https } =
+        match source {
             case Source.Usgs3dep         => Elevation.ArcGis.sample(datasetOf(source)#service, "USGS 3DEP", places)
             case Source.LombardiaDtm5    => Elevation.ArcGis.sample(datasetOf(source)#service, "Lombardia DTM 5x5", places)
             case Source.IgnLidarHd       => Elevation.Geopf.sample(places)
@@ -254,7 +313,7 @@ pub mod Elevation {
             case Source.WalloniaMnt      => Elevation.Wallonie.sample(places)
             case Source.EmiliaRomagnaDtm => Elevation.ArcGis.sample(datasetOf(source)#service, "RER DTM 2022", places)
             case Source.PmspLidar2017    => Elevation.Pmsp.sample(places)
-        })
+        }
 
     /// How many times a request is asked before the run gives up: a source answers 504
     /// for minutes at a time.
@@ -264,7 +323,29 @@ pub mod Elevation {
     /// again.
     pub def backoff(attempt: Int32): Time.Duration = Time.Duration.of(4000 * attempt, Time.TimeUnit.Milliseconds)
 
-    /// One request, asked again after a failure, left longer each time.
+    /// How long a source is left alone for before it is asked again, or nothing where it
+    /// is not to be: a refusal (any 4xx but a 429) is an answer, and asking past one is what
+    /// gets an address shut out. A source that names its own wait is given it, unless it
+    /// is longer than a run should stand still for; a 429 that names none is given the
+    /// longest of the rests used here.
+    pub def waitBefore(failure: Service.Failure, attempt: Int32): Option[Time.Duration] =
+        let mendable = match failure#status {
+            case None    => true
+            case Some(s) => s == 429 or s >= 500
+        };
+        let named = match (failure#after, failure#status) {
+            case (Some(seconds), _) => seconds
+            case (None, Some(429))  => 30
+            case _                  => 0
+        };
+        if (attempt >= tries() or not mendable or named > 300)
+            None
+        else if (Int32.toInt64(1000 * named) > Time.Duration.toMillis(backoff(attempt)))
+            Some(Time.Duration.of(named, Time.TimeUnit.Seconds))
+        else
+            Some(backoff(attempt))
+
+    /// One request, asked again after a failure that asking again could mend.
     pub def sent(request: Net.HttpRequest.HttpRequest, who: String): Result[String, String] \ { IO, Net.Https.Https } =
         retried(() -> Service.send(request, who), 1)
 
@@ -272,15 +353,15 @@ pub mod Elevation {
     pub def sentHolding(request: Net.HttpRequest.HttpRequest, who: String, holding: String): Result[String, String] \ { IO, Net.Https.Https } =
         retried(() -> Service.sendHolding(request, who, holding), 1)
 
-    def retried(asking: Unit -> Result[String, String] \ Net.Https.Https, attempt: Int32): Result[String, String] \ { IO, Net.Https.Https } =
+    def retried(asking: Unit -> Result[Service.Failure, String] \ Net.Https.Https, attempt: Int32): Result[String, String] \ { IO, Net.Https.Https } =
         match asking() {
             case Ok(text) => Ok(text)
-            case Err(problem) =>
-                if (attempt >= tries())
-                    Err(problem)
-                else {
-                    Net.HttpLayer.sleep(Time.Duration.toMillis(backoff(attempt)));
-                    retried(asking, attempt + 1)
+            case Err(failure) =>
+                match waitBefore(failure, attempt) {
+                    case None => Err(failure#problem)
+                    case Some(wait) =>
+                        Net.HttpLayer.sleep(Time.Duration.toMillis(wait));
+                        retried(asking, attempt + 1)
                 }
         }
 
@@ -370,8 +451,9 @@ pub mod Elevation {
             text    <- Cli.Errors.readFile(Circuit.keptAnswer(circuit)) |> Result.mapErr(problem -> "${problem}")
         ) yield (text, figures)
 
-    /// The places the answer surveyed with no heights keeps are what is sampled; then the
-    /// answer is surveyed again with them, as the survey and the fence will survey it.
+    /// The places the answer surveyed with no heights keeps are what is sampled, less the
+    /// ones already kept from the same service; then the answer is surveyed again with
+    /// them, as the survey and the fence will survey it.
     def fetched(circuit: Circuit, text: String, figures: Circuit.Figures): Result[String, List[String]] \ { IO, Clock } =
         match circuit#elevation {
             case None => Err("no elevation source is authored for this circuit")
@@ -379,13 +461,25 @@ pub mod Elevation {
                 let dataset = datasetOf(source);
                 forM(
                     plain    <- Survey.geometry(text, None, circuit, figures);
-                    samples  <- ask(source, placesOf(plain#answer, plain#geometry));
-                    _        <- Cli.Errors.writeFile(Circuit.keptElevation(circuit), written(dataset, samples)) |> Result.mapErr(problem -> "${problem}");
+                    have     <- keptFrom(circuit, dataset);
+                    samples  <- Service.paced(() -> gathered(placesOf(plain#answer, plain#geometry), have, stepOf(source), ask(source), keep(circuit, dataset)));
+                    _        <- keep(circuit, dataset, samples);
                     surveyed <- Survey.geometry(text, Some(written(dataset, samples)), circuit, figures)
                 ) yield
                     "${circuit#word}: kept ${List.length(samples)} heights from ${dataset#name} at ${Circuit.keptElevation(circuit)}"
                         :: described(circuit, surveyed#geometry)
         }
+
+    def keep(circuit: Circuit, dataset: Dataset, samples: List[Sample]): Result[String, Unit] \ IO =
+        Cli.Errors.writeFile(Circuit.keptElevation(circuit), written(dataset, samples)) |> Result.mapErr(problem -> "${problem}")
+
+    /// The samples a circuit keeps of `dataset`: none where it keeps no file, or one read
+    /// off another service, whose heights are not to stand among this one's.
+    def keptFrom(circuit: Circuit, dataset: Dataset): Result[String, List[Sample]] \ IO =
+        keptText(circuit) |> Result.flatMap(found -> match found {
+            case None       => Ok(Nil)
+            case Some(text) => read(text) |> Result.map(kept -> if (kept#dataset#service == dataset#service) kept#samples else Nil)
+        })
 
     /// What the heights say of the lap: its lowest and highest points, and where round
     /// the lap each stands.

@@ -59,7 +59,7 @@ pub mod TestElevation {
         // The smoothing a kept file is given follows from the source it names, so every
         // source is found again from its own dataset, and no two share a service.
         Assert.assertTrue(List.forAll(source -> Elevation.sourceOf(Elevation.datasetOf(source)) == Some(source), Elevation.sources()));
-        Assert.assertTrue(Elevation.sourceOf({name = "n", license = "l", datum = "d", service = "https://example.org"}) == None)
+        Assert.assertTrue(Elevation.sourceOf({name = "n", license = "l", attribution = None, datum = "d", service = "https://example.org"}) == None)
 
     // ---------------------------------------------------------------- the other sources
 
@@ -84,16 +84,16 @@ pub mod TestElevation {
         Assert.assertTrue(refused("holds no height", Elevation.Gsi.sampleOf(at, "{\"elevation\":\"-----\",\"hsrc\":\"-----\"}")))
 
     @Test
-    def testIcgcAnswersThePixelAtThePlaceAsALineOfText(): Unit \ Assert =
+    def testIcgcAnswersThePixelAtThePlaceAsLinesOfText(): Unit \ Assert =
         let at = {lat = 41.571101, lon = 2.262122};
         // Latitude first, the place at the middle of a box a thousandth of a degree across.
         Assert.assertTrue(String.contains({substr = "&BBOX=41.5706"}, Elevation.Icgc.urlOf(at)));
         Assert.assertTrue(String.contains({substr = "&WIDTH=101&HEIGHT=101&I=50&J=50&"}, Elevation.Icgc.urlOf(at)));
-        match Elevation.Icgc.sampleOf(at, "@MET2m Stretch.Pixel Value; 120.430000; ") {
+        match Elevation.Icgc.sampleOf(at, "GetFeatureInfo results:\n\n  Feature 0: \n    x = '2.262122'\n    y = '41.571101'\n    value_0 = '120.43'\n") {
             case Err(problem) => Assert.assertTrueWithMsg(false, problem)
             case Ok(read)     => Assert.assertTrue(read#metres == 120.43 and read#resolution == 2.0)
         };
-        Assert.assertTrue(refused("holds no height", Elevation.Icgc.sampleOf(at, "@MET2m Stretch.Pixel Value; NoData; ")))
+        Assert.assertTrue(refused("holds no height", Elevation.Icgc.sampleOf(at, "GetFeatureInfo results:\n\n    value_0 = '-9999'\n")))
 
     @Test
     def testWallonieAnswersThePixelThePlaceStandsIn(): Unit \ Assert =
@@ -161,6 +161,57 @@ pub mod TestElevation {
         }, doubles);
         Vector.append(Vector.append(Vector.repeat(131, 0i8), List.toVector(bytes)), Vector.repeat(16, 0i8))
 
+    // ---------------------------------------------------------------- the asking
+
+    /// A refusal is not asked past; a source's own wait is kept to; and a request that
+    /// could be mended is asked three times and no more.
+    @Test
+    def testASourceIsAskedAgainOnlyWhereItLeavesRoomTo(): Unit \ Assert =
+        let failed = (status, after) -> {status = status, after = after, problem = "p"};
+        let seconds = (failure, attempt) -> Elevation.waitBefore(failure, attempt) |> Option.map(wait -> Time.Duration.toMillis(wait) / 1000i64);
+        Assert.assertEq(expected = None, seconds(failed(Some(403), None), 1));
+        Assert.assertEq(expected = None, seconds(failed(Some(400), None), 1));
+        Assert.assertEq(expected = Some(30i64), seconds(failed(Some(429), None), 1));
+        Assert.assertEq(expected = Some(5i64), seconds(failed(Some(429), Some(5)), 1));
+        Assert.assertEq(expected = Some(8i64), seconds(failed(Some(429), Some(5)), 2));
+        Assert.assertEq(expected = None, seconds(failed(Some(503), Some(3600)), 1));
+        Assert.assertEq(expected = Some(4i64), seconds(failed(Some(504), None), 1));
+        Assert.assertEq(expected = Some(8i64), seconds(failed(None, None), 2));
+        Assert.assertEq(expected = None, seconds(failed(None, None), 3))
+
+    @Test
+    def testARetryAfterIsReadHoweverItIsSpelled(): Unit \ Assert =
+        Assert.assertEq(expected = Some(5), Service.retryAfter(Map#{"retry-after" => "5" :: Nil}));
+        Assert.assertEq(expected = Some(5), Service.retryAfter(Map#{"Retry-After" => "5" :: Nil}));
+        Assert.assertEq(expected = None, Service.retryAfter(Map#{"Retry-After" => "Wed, 21 Oct 2026 07:28:00 GMT" :: Nil}));
+        Assert.assertEq(expected = None, Service.retryAfter(Map.empty()))
+
+    /// A place whose height is kept is not asked for, and one the survey no longer walks
+    /// is not kept on.
+    @Test
+    def testOnlyAPlaceWithNoHeightIsAskedFor(): Unit \ Assert =
+        let old = {place = {lat = 1.0, lon = 1.0}, metres = 9.0, resolution = 1.0};
+        let have = old :: List.map(sampled(7.0), List.take(1, places()));
+        let got = Elevation.gathered(places(), have, 1, some -> {
+            if (List.map(spelled, some) == List.map(spelled, List.drop(1, places()))) Ok(List.map(sampled(8.0), some)) else Err("asked for a place it had")
+        }, _ -> Ok(()));
+        Assert.assertEq(expected = Ok(7.0 :: 8.0 :: Nil), Result.map(List.map(each -> each#metres), got))
+
+    /// A run that fails half way has handed on what it was answered, and says so.
+    @Test
+    def testARunThatFailsHalfWayKeepsWhatItGot(): Unit \ Assert =
+        let (got, kept): (Result[String, List[Elevation.Sample]], List[Float64]) = region rc {
+            let kept: Ref[List[Float64], rc] = Ref.fresh(rc, Nil);
+            let got = Elevation.gathered(places(), Nil, 1, some ->
+                if (List.map(spelled, some) == List.map(spelled, List.take(1, places()))) Ok(List.map(sampled(7.0), some)) else Err("answered 503"),
+                samples -> { Ref.put(List.map(each -> each#metres, samples), kept); Ok(()) });
+            (got, Ref.get(kept))
+        };
+        Assert.assertTrue(refused("answered 503 (1 of 2 places", got));
+        Assert.assertEq(expected = 7.0 :: Nil, kept)
+
+    def sampled(metres: Float64, at: Place): Elevation.Sample = {place = at, metres = metres, resolution = 1.0}
+
     // ---------------------------------------------------------------- the kept file
 
     @Test
@@ -178,6 +229,16 @@ pub mod TestElevation {
                 Assert.assertTrue(kept#dataset#name == Elevation.datasetOf(Elevation.Source.Usgs3dep)#name);
                 Assert.assertTrue(kept#dataset#datum == "NAVD88");
                 Assert.assertTrue(Map.get("[-97.64,30.13]", kept#heights) == Some(154.860992432))
+        }
+
+    /// What a source's terms ask to be said travels in the kept file and the geometry.
+    @Test
+    def testASentenceTheTermsAskForIsKept(): Unit \ Assert =
+        let dataset = Elevation.datasetOf(Elevation.Source.GsiDem);
+        Assert.assertTrue(String.contains({substr = "加工して作成"}, Geometry.Write.heightSource(dataset)));
+        match Elevation.read(Elevation.written(dataset, Nil)) {
+            case Err(problem) => Assert.assertTrueWithMsg(false, problem)
+            case Ok(kept)     => Assert.assertTrue(kept#dataset#attribution == dataset#attribution)
         }
 
     @Test

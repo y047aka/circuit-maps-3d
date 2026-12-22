@@ -73,33 +73,30 @@ pub mod Service {
 
     /// A request that got no answer: the sentence it is reported in, and the status it was
     /// answered with where the status is what failed it. A request that never arrived, and
-    /// a success whose body is no answer, carry none.
+    /// a success whose body is no answer, carry none. `after` is how many seconds the
+    /// service asked to be left alone for, where it said (`Retry-After`).
     pub type alias Failure = {
         status  = Option[Int32],
+        after   = Option[Int32],
         problem = String
     }
 
     /// One request sent, and what came back read: `asked` is who a failure names.
-    pub def send(request: HttpRequest, asked: String): Result[String, String] \ Https =
-        sendTelling(request, asked) |> Result.mapErr(failure -> failure#problem)
-
-    /// The same, for a caller whose next step depends on the status it was refused with.
-    pub def sendTelling(request: HttpRequest, asked: String): Result[Failure, String] \ Https =
+    pub def send(request: HttpRequest, asked: String): Result[Failure, String] \ Https =
         sendFor(request, asked, body -> kept(body, asked))
 
     /// One request sent to a service that answers in something other than JSON, and its
     /// body kept only where it holds `holding`: the HTML page a proxy answers with holds
     /// no such word.
-    pub def sendHolding(request: HttpRequest, asked: String, holding: String): Result[String, String] \ Https =
+    pub def sendHolding(request: HttpRequest, asked: String, holding: String): Result[Failure, String] \ Https =
         sendFor(request, asked, body ->
             if (String.contains({substr = holding}, body)) Ok(body)
             else Err("${asked} answered with something that holds no ${holding}")
         )
-            |> Result.mapErr(failure -> failure#problem)
 
     def sendFor(request: HttpRequest, asked: String, read: String -> Result[String, String]): Result[Failure, String] \ Https =
         match Https.send(request) {
-            case Err(error)   => Err({status = None, problem = worded(error)})
+            case Err(error)   => Err({status = None, after = None, problem = worded(error)})
             case Ok(response) => answered(response, asked, read)
         }
 
@@ -110,9 +107,16 @@ pub mod Service {
     def answered(response: HttpResponse, asked: String, read: String -> Result[String, String]): Result[Failure, String] =
         let status = Net.HttpResponse.status(response);
         if (not Net.HttpResponse.isSuccess(response))
-            Err({status = Some(status), problem = "${asked} answered ${status}"})
+            Err({status = Some(status), after = retryAfter(Net.HttpResponse.headers(response)), problem = "${asked} answered ${status}"})
         else
-            read(Net.HttpResponse.body(response)) |> Result.mapErr(problem -> {status = None, problem = problem})
+            read(Net.HttpResponse.body(response)) |> Result.mapErr(problem -> {status = None, after = None, problem = problem})
+
+    /// The seconds a `Retry-After` names. Its other spelling, a date, is read as none.
+    pub def retryAfter(headers: Map[String, List[String]]): Option[Int32] =
+        Map.toList(headers)
+            |> List.find(match (name, _) -> String.toLowerCase(name) == "retry-after")
+            |> Option.flatMap(match (_, values) -> List.head(values))
+            |> Option.flatMap(value -> Int32.fromString(String.trim(value)))
 
     /// A transport failure as the report prints it: which kind, and what the client
     /// said about it.

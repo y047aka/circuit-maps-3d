@@ -1,4 +1,4 @@
-{"source": "IGN LiDAR HD, MNT (© IGN)", "license": "Licence Ouverte 2.0", "datum": "NGF-IGN69", "service": "https://data.geopf.fr/altimetrie/1.0/calcul/alti/rest/elevation.json", "samples": [
+{"source": "IGN LiDAR HD, MNT (© IGN)", "license": "Licence Ouverte 2.0", "attribution": "Source : IGN, LiDAR HD (https://geoservices.ign.fr/lidarhd), données transformées par circuit-maps-3d", "datum": "NGF-IGN69", "service": "https://data.geopf.fr/altimetrie/1.0/calcul/alti/rest/elevation.json", "samples": [
 {"lon":0.207464,"lat":47.9482685,"metres":51.59,"resolution_m":0.5},
 {"lon":0.2074958,"lat":47.9488452,"metres":52,"resolution_m":0.5},
 {"lon":0.2076815,"lat":47.9526555,"metres":57,"resolution_m":0.5},
