@@ -1351,7 +1351,7 @@ pub mod Survey {
     /// answer and no served geometry has simply never been surveyed.
     def answerText(asked: Request): Result[CliError, Option[String]] \ { IO, Clock } =
         if (asked#fetch)
-            Overpass.askSurvey(asked#circuit)
+            Overpass.paced(() -> Overpass.askSurvey(asked#circuit))
                 |> Result.mapErr(problem -> CliError.Reading("${asked#circuit#word}: ${problem}"))
                 |> Result.map(spelled -> Some(spelled))
         else

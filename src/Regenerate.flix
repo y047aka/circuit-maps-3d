@@ -21,6 +21,7 @@ pub mod Regenerate {
     use Circuit.Circuit
     use Cli.Args.ArgsError
     use Cli.Args.Outcome
+    use Net.Https.Https
     use Sys.Console
     use Time.Clock
     use Util.GetOpt.ArgDescr
@@ -144,8 +145,7 @@ pub mod Regenerate {
             case Ok(lines) =>
                 foreach (line <- lines)
                     Console.eprintln(line);
-                asked#circuits
-                    |> Result.traverse(check(asked#mode))
+                Overpass.paced(() -> Result.traverse(check(asked#mode), asked#circuits))
                     |> Result.map(verdictOf)
                     |> Cli.Args.outcomeOf
         }
@@ -240,7 +240,7 @@ pub mod Regenerate {
     /// One circuit's verdict: `Drifted` where the drawing has moved,
     /// `Reproduced` where the kept geometry is what the kept answer draws, and a
     /// failure where the run itself did not happen.
-    def check(mode: Mode, circuit: Circuit): Result[String, Verdict] \ { IO, Clock, Console } =
+    def check(mode: Mode, circuit: Circuit): Result[String, Verdict] \ { IO, Https, Console } =
         match mode {
             case Mode.Freeze =>
                 forM(

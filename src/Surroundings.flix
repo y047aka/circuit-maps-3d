@@ -25,6 +25,7 @@ pub mod Surroundings {
     use Cli.Args.ArgsError
     use Cli.Args.Outcome
     use Cli.Errors.CliError
+    use Net.Https.Https
     use Surroundings.Lay.Surroundings
     use Sys.Console
     use Time.Clock
@@ -149,7 +150,10 @@ pub mod Surroundings {
     /// ends the walk; a published file that is not what was asked for is a verdict, and
     /// the circuits beside it are walked.
     pub def asking(asked: Request): Outcome \ { IO, Clock, Console } =
-        let walked =
+        Overpass.paced(() -> walked(asked))
+
+    def walked(asked: Request): Outcome \ { IO, Https, Console } =
+        let each =
             if (asked#question)
                 Result.traverse(circuit -> boxOf(circuit) |> Result.map(box -> (true, questionOf(box) :: Nil)), asked#circuits)
             else if (asked#fetch or Option.nonEmpty(asked#answer))
@@ -163,7 +167,7 @@ pub mod Surroundings {
                         Console.eprintln(line);
                     judged
                 };
-        match walked {
+        match each {
             case Err(problem) => Outcome.Failed("${problem}")
             case Ok(judged) =>
                 let said = List.flatMap(one -> match one { case (_, lines) => lines }, judged);
@@ -249,7 +253,7 @@ pub mod Surroundings {
 
     /// One circuit laid from an answer — asked now, or read where `--answer` names it —
     /// and laid down or laid against what is published.
-    def laidAnew(asked: Request, circuit: Circuit): Result[CliError, (Bool, List[String])] \ { IO, Clock, Console } =
+    def laidAnew(asked: Request, circuit: Circuit): Result[CliError, (Bool, List[String])] \ { IO, Https, Console } =
         forM(
             box     <- boxOf(circuit);
             spelled <- answerText(asked, circuit, box);
@@ -260,10 +264,10 @@ pub mod Surroundings {
 
     /// The answer's text: asked of the runners, and kept where `--answer` says when it is
     /// named beside `--fetch`; or read from the file `--answer` names.
-    def answerText(asked: Request, circuit: Circuit, box: Box): Result[CliError, String] \ { IO, Clock, Console } =
+    def answerText(asked: Request, circuit: Circuit, box: Box): Result[CliError, String] \ { IO, Https, Console } =
         if (asked#fetch)
             forM(
-                spelled <- Service.paced(() -> Overpass.ask(questionOf(box)))
+                spelled <- Overpass.ask(questionOf(box))
                     |> Result.mapErr(problem -> CliError.Reading("${circuit#word}: ${problem}"));
                 _ <- match asked#answer {
                     case None       => Ok(())

@@ -202,7 +202,17 @@ A runner can answer from a database months old (`Overpass.runners`): a refresh t
 
 ## The probe, and OpenStreetMap's answers
 
-`Overpass.flix` spells the runners and the backoff once, for the probe's question, the survey's and the surroundings' alike; its `flix test` pins that only the survey asks for `node(w)`.
+`Overpass.flix` spells the runners and what follows a failure once, for the probe's question, the survey's and the surroundings' alike; its `flix test` pins that only the survey asks for `node(w)`.
+
+| a runner answers | the run |
+|---|---|
+| 400 (a syntax error) | gives the question up, and asks no other runner |
+| 406 (this client is banned) | warns, asks the next runner at once, and asks this one nothing more |
+| 429 (too many questions), 5xx, nothing at all, a 200 that is no whole JSON | rests 30 seconds and asks again, twice each runner |
+| 200 with a `remark` (out of time or memory), any other status | asks the next runner at once |
+
+A 406 from overpass-api.de is a ban its operators placed by hand: ask them about it before running again, and do not change the User-Agent to pass it ([the operators' own words](https://github.com/drolbr/Overpass-API/issues/791)).
+
 `Service.flix` spells a run's name, its pace and the reading of what a service answered with, for Overpass and the elevation sources alike.
 **A proxy answers a timed-out request as 200 with an HTML page**, so that reading — beside `Geodesy.earthMetres` — is held to one spelling by `test/check-sources.mjs`: a second reading asking only the status would hand HTML on as a geometry.
 

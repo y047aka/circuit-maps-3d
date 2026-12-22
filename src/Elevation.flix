@@ -260,6 +260,10 @@ pub mod Elevation {
     /// for minutes at a time.
     pub def tries(): Int32 = 3
 
+    /// How long a source that just failed is left alone for, longer each time it is asked
+    /// again.
+    pub def backoff(attempt: Int32): Time.Duration = Time.Duration.of(4000 * attempt, Time.TimeUnit.Milliseconds)
+
     /// One request, asked again after a failure, left longer each time.
     pub def sent(request: Net.HttpRequest.HttpRequest, who: String): Result[String, String] \ { IO, Net.Https.Https } =
         retried(() -> Service.send(request, who), 1)
@@ -275,7 +279,7 @@ pub mod Elevation {
                 if (attempt >= tries())
                     Err(problem)
                 else {
-                    Net.HttpLayer.sleep(Time.Duration.toMillis(Overpass.backoff(attempt)));
+                    Net.HttpLayer.sleep(Time.Duration.toMillis(backoff(attempt)));
                     retried(asking, attempt + 1)
                 }
         }

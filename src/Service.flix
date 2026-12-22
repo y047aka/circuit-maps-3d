@@ -42,11 +42,49 @@ pub mod Service {
             )
         )
 
+    /// The asking, with every address that answers `status` left alone for as long as it
+    /// runs: the first such answer is handed to `told`, and a later request to the address
+    /// is given that same answer and never sent.
+    pub def sparing(status: Int32, told: String -> Unit \ ef1, asking: Unit -> a \ ef2): a \ (ef2 - Https) + ef1 + Https =
+        region rc {
+            let refused: Ref[Map[String, HttpResponse], rc] = Ref.fresh(rc, Map.empty());
+            run {
+                asking()
+            } with handler Https {
+                def request(req, k) =
+                    let url = Net.HttpRequest.url(req);
+                    match Map.get(url, Ref.get(refused)) {
+                        case Some(response) => k(Ok(response))
+                        case None =>
+                            let answer = Https.send(req);
+                            match answer {
+                                case Ok(response) if Net.HttpResponse.status(response) == status =>
+                                    Ref.put(Map.insert(url, response, Ref.get(refused)), refused);
+                                    told(url)
+                                case _ => ()
+                            };
+                            k(answer)
+                    }
+            }
+        }
+
     def headers(): Map[String, List[String]] =
         Map.insert("User-Agent", userAgent() :: Nil, Map.empty())
 
+    /// A request that got no answer: the sentence it is reported in, and the status it was
+    /// answered with where the status is what failed it. A request that never arrived, and
+    /// a success whose body is no answer, carry none.
+    pub type alias Failure = {
+        status  = Option[Int32],
+        problem = String
+    }
+
     /// One request sent, and what came back read: `asked` is who a failure names.
     pub def send(request: HttpRequest, asked: String): Result[String, String] \ Https =
+        sendTelling(request, asked) |> Result.mapErr(failure -> failure#problem)
+
+    /// The same, for a caller whose next step depends on the status it was refused with.
+    pub def sendTelling(request: HttpRequest, asked: String): Result[Failure, String] \ Https =
         sendFor(request, asked, body -> kept(body, asked))
 
     /// One request sent to a service that answers in something other than JSON, and its
@@ -57,10 +95,11 @@ pub mod Service {
             if (String.contains({substr = holding}, body)) Ok(body)
             else Err("${asked} answered with something that holds no ${holding}")
         )
+            |> Result.mapErr(failure -> failure#problem)
 
-    def sendFor(request: HttpRequest, asked: String, read: String -> Result[String, String]): Result[String, String] \ Https =
+    def sendFor(request: HttpRequest, asked: String, read: String -> Result[String, String]): Result[Failure, String] \ Https =
         match Https.send(request) {
-            case Err(error)   => Err(worded(error))
+            case Err(error)   => Err({status = None, problem = worded(error)})
             case Ok(response) => answered(response, asked, read)
         }
 
@@ -68,11 +107,12 @@ pub mod Service {
     /// it answered with. Two things make a body no answer — a status that is no success,
     /// and text that is no JSON — and only the first of them is in the status: a service
     /// behind a proxy answers a request it let time out as 200 with an HTML page.
-    def answered(response: HttpResponse, asked: String, read: String -> Result[String, String]): Result[String, String] =
+    def answered(response: HttpResponse, asked: String, read: String -> Result[String, String]): Result[Failure, String] =
+        let status = Net.HttpResponse.status(response);
         if (not Net.HttpResponse.isSuccess(response))
-            Err("${asked} answered ${Net.HttpResponse.status(response)}")
+            Err({status = Some(status), problem = "${asked} answered ${status}"})
         else
-            read(Net.HttpResponse.body(response))
+            read(Net.HttpResponse.body(response)) |> Result.mapErr(problem -> {status = None, problem = problem})
 
     /// A transport failure as the report prints it: which kind, and what the client
     /// said about it.
@@ -193,7 +233,7 @@ pub mod Service {
                 if (attempt >= Elevation.tries())
                     Err(problem)
                 else {
-                    Net.HttpLayer.sleep(Time.Duration.toMillis(Overpass.backoff(attempt)));
+                    Net.HttpLayer.sleep(Time.Duration.toMillis(Elevation.backoff(attempt)));
                     retried(attempt + 1, again, again)
                 }
         }
