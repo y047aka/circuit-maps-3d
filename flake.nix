@@ -41,8 +41,7 @@
 
         # Every kept answer re-surveyed against the published bytes, never with
         # `--write`: a fence that rewrites what it fences passes by construction.
-        # The surroundings keep no answer, so they are read as published: each file
-        # of the profile, and covering the box its geometry asks for today.
+        # The surroundings keep no answer: `Surroundings` reads them as published.
         fenceApp = mkGeometryApp "fence" [ ] ''
           words=$(find circuits -mindepth 2 -maxdepth 2 -name overpass.json | cut -d/ -f2 | sort)
           for word in $words; do

@@ -70,7 +70,7 @@ One GeoJSON `FeatureCollection` (RFC 7946) per circuit, in EPSG:4326:
 }
 ```
 
-- The areas are `Polygon` features, one ring each — closed, four positions at the least, counter-clockwise — of `kind` `building`, `parking` (`amenity=parking`) or `water` (`natural=water`). A way tagged as more than one is the first of these it is, so a car park's service road tagged `amenity=parking` is the car park; a way that does not close bounds no area and is dropped.
+- The areas are `Polygon` features, one ring each — closed, four positions at the least, counter-clockwise — of `kind` `building`, `parking` (`amenity=parking`) or `water` (`natural=water`). A way tagged as more than one is the first of these it is (`Surroundings.Lay.drawnAs`); a way that does not close bounds no area and is dropped.
 - The roads are `LineString` features of `kind` `major` — `motorway`, `trunk`, `primary`, `secondary`, `tertiary`, `unclassified` and `residential` — or `minor` — `service` and `track` — each `_link` as its class. Footways, steps, cycle paths and the raceway itself are dropped.
 - No other kind is written, and the features stand in drawing order: every area before every road, the areas widest first — by the box round each ring, degrees east by degrees north — so a building is drawn over the car park it stands in.
 - Degrees are `[lon, lat]` at the sixth decimal (some 0.1 m), with a point rounding onto the one before it dropped and a road left with fewer than two points dropped whole.
@@ -192,7 +192,7 @@ The circuit is named by the URL's fragment (`#le_mans`).
 [out:json][timeout:90];(way["highway"](<box>);way["building"](<box>);way["amenity"="parking"](<box>);way["natural"="water"](<box>););out geom;
 ```
 
-**The box is the published geometry's**: the outline's extent widened by 500 m on every side (`Surroundings.Lay.extentOf`), so the geometry is laid first.
+**The box is the published geometry's** (`Surroundings.Lay.extentOf`), so the geometry is laid first.
 
 **No answer is kept for them**; the fence reads each file against the profile and its geometry's box instead (`Surroundings.flix` says why).
 

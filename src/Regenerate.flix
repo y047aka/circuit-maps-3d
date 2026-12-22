@@ -98,8 +98,7 @@ pub mod Regenerate {
 
     /// The circuits a run walks: the reader's own words in the order they typed
     /// them, or every circuit this project surveys. A word no circuit answers to
-    /// fails the whole run before it walks any of them. `surroundings` walks the same
-    /// words the same way.
+    /// fails the whole run before it walks any of them.
     pub def picked(words: List[String]): Result[String, List[Circuit]] =
         if (List.isEmpty(words))
             Ok(Circuit.circuits())

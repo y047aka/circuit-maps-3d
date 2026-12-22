@@ -5,8 +5,8 @@
 /// Three runners answer one query because a busy one answers 502 or 504, or answers 200
 /// with a remark that it stopped short (`Overpass.Answer.complete`). Each runner
 /// is asked twice, and a runner that failed is left alone longer each time, so
-/// that a run outlasts a runner's moment of being busy; a runner that stopped short is
-/// not asked again, and the next is asked at once (`onward`).
+/// that a run outlasts a runner's moment of being busy; one that stopped short is
+/// left for the next (`onward`).
 ///
 /// What is asked is `Overpass.Query`'s and what comes back is `Overpass.Answer`'s; this
 /// module is the walking of the runners. The pace between the asks and the reading of
@@ -103,11 +103,9 @@ pub mod Overpass {
             ();
         walk(rest, question, problem)
 
-    /// The attempts left once a runner has answered 200 with a remark that it stopped
-    /// short (`Overpass.Answer.complete`): the next runner's, at once. A 502 or a 504 is a
-    /// moment of being busy and a body cut off on the way is a moment of the network, each
-    /// worth the backoff and a second try (`again`); a query that ran out of
-    /// time or memory runs out of it again on the same runner, a whole timeout later.
+    /// The attempts left once a runner has remarked that it stopped short: the next
+    /// runner's, at once. A query that ran out of time or memory runs out of it again on
+    /// the same runner, a whole timeout later.
     pub def onward(url: String, rest: List[(String, Int32)]): List[(String, Int32)] =
         List.filter(entry -> fst(entry) != url, rest)
 

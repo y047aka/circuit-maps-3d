@@ -23,7 +23,7 @@ pub mod Surroundings.File {
     // ------------------------------------------------------------------ the writing
 
     /// The file as a consumer reads it: the claims about the whole as the collection's
-    /// own members, then the areas, widest first, then the roads.
+    /// own members, then the features in the order they were laid.
     pub def file(laid: Surroundings): String =
         let stamp = match laid#surveyedAt {
             case None     => ""
@@ -161,8 +161,8 @@ pub mod Surroundings.File {
             case _ => Err("it is no Feature with properties and a geometry")
         }
 
-    /// A Polygon's one ring, as `Surroundings.Lay.ringOf` lays it: closed, four positions
-    /// at the least, counter-clockwise. A hole is nothing the laying draws.
+    /// A Polygon's one ring, as `Surroundings.Lay.ringOf` lays it. A hole is nothing the
+    /// laying draws.
     def ringOf(rings: List[Json]): Result[String, List[Place]] =
         match rings {
             case Json.JArray(positions) :: Nil =>
@@ -173,8 +173,7 @@ pub mod Surroundings.File {
             case _ => Err("its Polygon holds other than one ring")
         }
 
-    /// A kind a consumer knows. One it does not refuses its whole file there, so it is
-    /// refused here first.
+    /// A kind `Surroundings.Lay` draws, the only kinds a consumer knows.
     def kindOf(props: Map[String, Json], known: List[String]): Result[String, String] =
         match Geometry.word("kind", props) {
             case Some(kind) if List.memberOf(kind, known) => Ok(kind)

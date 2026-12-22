@@ -13,8 +13,7 @@
 ///   * `ways` is the one that decides it: the relation whole and its ways with their
 ///     geometry, which is the only answer a role's length can be measured out of.
 ///   * `surroundings` is the one a circuit's surroundings are drawn from: every road,
-///     building, car park and stretch of water a box round the lap holds, each way with
-///     its tags and its line inline, since nothing is chained out of them.
+///     building, car park and stretch of water a box round the lap holds.
 ///
 /// Both questions that walk a relation recurse through `way(r)` — the difference between
 /// drawing a lap and lengthening one is that only the survey then asks the nodes

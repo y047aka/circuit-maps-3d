@@ -120,12 +120,11 @@ pub mod Surroundings.Lay {
 
     // ------------------------------------------------------------------ the laying
 
-    /// An answer laid: every way drawn as its kind, through its degrees at the sixth
-    /// decimal — a tenth of a metre — with a point that rounds onto the one before it
-    /// dropped. A road left with fewer than two points is dropped whole, and so is an
-    /// area that is no GeoJSON Polygon ring (`ringOf`). A node comes
-    /// in an `out geom` answer only where a way names it, inline, so an answer's nodes
-    /// and relations are nothing to lay.
+    /// An answer laid: every way drawn as its kind (`drawnAs`) through its degrees
+    /// (`pointsOf`); a road left with fewer than two points is dropped whole, and so is
+    /// an area that is no Polygon ring (`ringOf`). A node comes in an `out geom` answer
+    /// only where a way names it, inline, so an answer's nodes and relations are nothing
+    /// to lay.
     ///
     /// The file claims `extent` as the box it was asked of, so an answer holding a way
     /// that stands wholly outside it — Overpass answers a box only with ways that reach

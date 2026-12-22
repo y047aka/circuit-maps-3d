@@ -77,8 +77,7 @@ pub mod Overpass.Answer {
 
     /// What a runner's body is, read whole before it is kept: the answer, as it came; a
     /// body cut off half way, which is no JSON from end to end; or a body carrying a
-    /// remark that the runner stopped short. `Overpass`'s walk asks this of every body
-    /// and treats the two failures apart (`Overpass.onward`).
+    /// remark that the runner stopped short.
     pub enum Body with Eq, ToString {
         case Whole(String)
         case Broken(String)
