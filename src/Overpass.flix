@@ -2,9 +2,11 @@
 /// which a kept geometry is drawn from, and the probe's, which decides — before a
 /// circuit has a config — which relation a circuit is.
 ///
-/// Two runners answer one query because a busy one answers 502 or 504. Each runner
+/// Three runners answer one query because a busy one answers 502 or 504, or answers 200
+/// with a remark that it stopped short (`Overpass.Answer.complete`). Each runner
 /// is asked twice, and a runner that failed is left alone longer each time, so
-/// that a run outlasts a runner's moment of being busy.
+/// that a run outlasts a runner's moment of being busy; one that stopped short is
+/// left for the next (`onward`).
 ///
 /// What is asked is `Overpass.Query`'s and what comes back is `Overpass.Answer`'s; this
 /// module is the walking of the runners. The pace between the asks and the reading of
@@ -22,10 +24,14 @@ pub mod Overpass {
     use Time.Duration
 
     /// Each runner, in the order a run walks them. The first answers slowly when
-    /// everyone else does too; the second answers the same query off another machine.
+    /// everyone else does too; the second answers the same query off another machine,
+    /// behind which stand databases some months apart, so its answers can be stamped
+    /// months before the others'; the third, VK's mirror, answers the larger boxes when
+    /// neither of the others will.
     pub def runners(): List[String] =
         "https://overpass-api.de/api/interpreter" ::
-        "https://overpass.kumi.systems/api/interpreter" :: Nil
+        "https://overpass.kumi.systems/api/interpreter" ::
+        "https://maps.mail.ru/osm/tools/overpass/api/interpreter" :: Nil
 
     /// How many times each runner is asked before the walk gives up on it.
     pub def tries(): Int32 = 2
@@ -75,20 +81,33 @@ pub mod Overpass {
             case entry :: rest =>
                 match entry {
                     case (url, at) =>
-                        match send(url, question) {
-                            case Ok(answer) => Ok(answer)
-                            case Err(problem) =>
-                                if (not List.isEmpty(rest))
-                                    Net.HttpLayer.sleep(Duration.toMillis(backoff(at)))
-                                else
-                                    ();
-                                walk(rest, question, problem)
+                        match Service.send(post(url, question), "Overpass") {
+                            case Err(problem) => again(at, rest, question, problem)
+                            case Ok(body) =>
+                                match Overpass.Answer.complete(body) {
+                                    case Overpass.Answer.Body.Whole(answer)         => Ok(answer)
+                                    case Overpass.Answer.Body.Broken(problem)       => again(at, rest, question, "${url}: ${problem}")
+                                    case Overpass.Answer.Body.StoppedShort(problem) => walk(onward(url, rest), question, "${url}: ${problem}")
+                                }
                         }
                 }
         }
 
-    def send(url: String, question: String): Result[String, String] \ Https =
-        Service.send(post(url, question), "Overpass")
+    /// A runner that failed for a moment — a 502, a 504, a body cut off on the way — is
+    /// left alone for the backoff, and the walk goes on at the next attempt, its own
+    /// second or the next runner's first.
+    def again(at: Int32, rest: List[(String, Int32)], question: String, problem: String): Result[String, String] \ { IO, Https } =
+        if (not List.isEmpty(rest))
+            Net.HttpLayer.sleep(Duration.toMillis(backoff(at)))
+        else
+            ();
+        walk(rest, question, problem)
+
+    /// The attempts left once a runner has remarked that it stopped short: the next
+    /// runner's, at once. A query that ran out of time or memory runs out of it again on
+    /// the same runner, a whole timeout later.
+    pub def onward(url: String, rest: List[(String, Int32)]): List[(String, Int32)] =
+        List.filter(entry -> fst(entry) != url, rest)
 
     /// One query as a form post, which is what Overpass reads rather than a query in a
     /// URL: an answer of tens of thousands of points is no URL.

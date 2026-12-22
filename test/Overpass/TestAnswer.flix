@@ -84,6 +84,38 @@ pub mod Overpass.TestAnswer {
             case Err(problem) => Assert.assertTrueWithMsg(false, "read the answer: ${problem}")
         }
 
+    /// A runner that ran out of time answers 200 in JSON, with the elements it reached
+    /// and a remark saying it stopped: those elements are no answer, and are refused
+    /// rather than drawn with a hole in them.
+    @Test
+    def testARemarkedAnswerIsRefusedAsCutShort(): Unit \ Assert =
+        let cut = json(
+            "{'elements': [ {'type': 'way', 'id': 1, 'tags': {'building': 'yes'}} ],"
+                + " 'remark': 'runtime error: Query timed out in \\'query\\' at line 1 after 91 seconds.'}"
+        );
+        match Overpass.Answer.read(cut) {
+            case Ok(_)        => Assert.assertTrueWithMsg(false, "a remarked answer was read as whole")
+            case Err(problem) => Assert.assertTrue(String.contains({substr = "runtime error: Query timed out"}, problem))
+        }
+
+    /// The walk asks `complete` of every runner's body. A remark sends it to the next
+    /// runner at once (`Overpass.onward`); a body cut off half way is a moment of the
+    /// network, tried again; a whole one passes through as it came, byte for byte.
+    @Test
+    def testOnlyAWholeBodyIsKeptFromARunner(): Unit \ Assert =
+        let cut = json("{'elements': [], 'remark': 'runtime error: out of memory'}");
+        let whole = json("{'elements': []}");
+        Assert.assertEq(expected = "StoppedShort", kindOf(Overpass.Answer.complete(cut)));
+        Assert.assertEq(expected = "Broken", kindOf(Overpass.Answer.complete("{\"elements\": [")));
+        Assert.assertEq(expected = Overpass.Answer.Body.Whole(whole), Overpass.Answer.complete(whole))
+
+    def kindOf(body: Overpass.Answer.Body): String =
+        match body {
+            case Overpass.Answer.Body.Whole(_)        => "Whole"
+            case Overpass.Answer.Body.Broken(_)       => "Broken"
+            case Overpass.Answer.Body.StoppedShort(_) => "StoppedShort"
+        }
+
     /// One shape answers both questions, and the question decides the slots: what the
     /// survey asks carries a node's degrees and a way's node refs and no line, which is
     /// what a lap is chained out of.

@@ -510,6 +510,16 @@ pub mod Circuit {
     pub def servedDir(): String =
         "geometry"
 
+    /// The directory a circuit's surroundings (`Surroundings`) are published from: beside
+    /// the geometries and not inside them, since a consumer drawing the lap alone asks
+    /// none of their bytes.
+    pub def surroundingsDir(): String =
+        "surroundings"
+
+    /// A circuit's surroundings, where a consumer reaches for them by the circuit's word.
+    pub def surroundingsOf(circuit: Circuit): String =
+        "${surroundingsDir()}/${circuit#word}${Geometry.extension()}"
+
     /// The name the spec is authored under in a circuit's own directory.
     pub def specName(): String =
         "spec.json"

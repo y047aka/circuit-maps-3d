@@ -21,6 +21,16 @@ pub mod TestCircuit {
                 "${circuit#word}: its geometry is served at ${circuit#file}, not under its own word"
             )
 
+    /// A circuit's surroundings are served under its own word, beside its geometry, and
+    /// apart from the kept evidence: a consumer asks `surroundings/<word>.geojson` by the
+    /// word it draws the lap by.
+    @Test
+    def testEveryCircuitsSurroundingsAreServedUnderItsWord(): Unit \ Assert =
+        foreach (circuit <- Circuit.circuits()) {
+            Assert.assertTrue(Circuit.surroundingsOf(circuit) == "${Circuit.surroundingsDir()}/${circuit#word}${Geometry.extension()}");
+            Assert.assertTrue(Circuit.surroundingsDir() != Circuit.servedDir() and Circuit.surroundingsDir() != Circuit.inputDir())
+        }
+
     /// The warning that calls out a directory no circuit answers to looks for
     /// `keptNames` in a directory and prints paths under `inputDir`; the evidence
     /// itself is written by `keptAnswer`. That path is made from that name here, so a

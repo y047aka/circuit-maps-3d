@@ -81,6 +81,15 @@ nix run .#geometry -- survey <word> --write
 Commit `circuits/<word>/` and the `.geojson` together: the first is re-runnable evidence, the last the published file.
 To read a fresh survey against the old one: `nix run .#geometry -- diff <a.geojson> <b.geojson> [--svg ...]`.
 
+Then ask for the ground round the lap, which is asked of the box the geometry just laid:
+
+```bash
+nix run .#geometry -- surroundings <word> --fetch --write
+```
+
+writes `surroundings/<word>.geojson`; when no runner answers, README's "The surroundings" says how to lay from an answer fetched by hand.
+Commit it beside the geometry.
+
 ## 5. The lists that name every circuit
 
 These freeze the inventory, so a new circuit fails each by name until it joins:
@@ -95,19 +104,21 @@ These freeze the inventory, so a new circuit fails each by name until it joins:
 | --- | --- |
 | `nix run .#test` | the project's readings off fixtures; the source facts no `@Test` can see |
 | `nix run .#geometry -- survey <word>` | byte fence: the published file must come back identical, run with **no** `--write` |
-| `nix run .#fence` | the byte fence over every circuit, then the property fence — a new circuit must not move another |
+| `nix run .#fence` | the byte fence over every circuit, then the property fence — a new circuit must not move another — then every surroundings file read against its geometry's box |
 
 Then look at it: `nix run .#viewer -- --base main` and open the circuit (`http://127.0.0.1:8000/#<word>`).
 Read the sidebar's checks, then the drawing against the series' map: the lines laid where the map draws them, the lap running the way the arrows say, the pit lane joining where it should, and the height profile free of spikes.
 A circuit already published is drawn beside its `main` geometry, so a newer survey shows what moved.
 
-Then release (tag) the change, and draw it consumer-side: in elm-motorsport-analysis that is the circuit's word on its wire enum, a `Layout` module, and an arm in `Shared.drawingFor`.
+Then release (tag) the change, and draw it consumer-side: in elm-motorsport-analysis that is the circuit's word on its wire enum, a `Layout` module, and an arm in `Shared.drawingFor`; its `syncCircuitData` copies the surroundings in with the geometry.
 
 ## A newer map for a circuit already here
 
 1. Replace the spec's figures, `season` and `issued` with the new map's, and check them as in step 1.
 2. `nix run .#geometry -- regenerate <word> --write` re-lays the geometry on the new lap and stretches; commit both files together. A spec changed alone is a geometry whose lap and sectors no longer match it, and the fence fails.
 3. `nix run .#fence`.
+
+A survey re-fetched for any reason can move the lap's extent: the fence's `surroundings` then names the circuit whose file was asked of another box, and `surroundings <word> --fetch --write` asks again.
 
 ## Hazards
 
