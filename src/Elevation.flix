@@ -33,7 +33,7 @@ pub mod Elevation {
     pub enum Source with Eq {
         case Usgs3dep
         case IgnLidarHd
-        case IcgcMet2
+        case IcgcLidar2m
         case LombardiaDtm5
         case GsiDem
         case WalloniaMnt
@@ -54,7 +54,7 @@ pub mod Elevation {
 
     /// Every source, in no order a reader depends on.
     pub def sources(): List[Source] =
-        Source.Usgs3dep :: Source.IgnLidarHd :: Source.IcgcMet2 :: Source.LombardiaDtm5 :: Source.GsiDem :: Source.WalloniaMnt :: Source.EmiliaRomagnaDtm :: Source.PmspLidar2017 :: Nil
+        Source.Usgs3dep :: Source.IgnLidarHd :: Source.IcgcLidar2m :: Source.LombardiaDtm5 :: Source.GsiDem :: Source.WalloniaMnt :: Source.EmiliaRomagnaDtm :: Source.PmspLidar2017 :: Nil
 
     /// The source a kept dataset was sampled from, known by its service.
     pub def sourceOf(dataset: Dataset): Option[Source] =
@@ -77,7 +77,7 @@ pub mod Elevation {
             datum       = "NGF-IGN69",
             service     = Elevation.Geopf.service()
         }
-        case Source.IcgcMet2 => {
+        case Source.IcgcLidar2m => {
             name        = "Model d'elevacions del terreny 2 m, LiDAR 2008-2011 (© Institut Cartogràfic i Geològic de Catalunya)",
             license     = "CC BY 4.0",
             attribution = None,
@@ -296,7 +296,7 @@ pub mod Elevation {
         case Source.LombardiaDtm5    => Elevation.ArcGis.batch()
         case Source.EmiliaRomagnaDtm => Elevation.ArcGis.batch()
         case Source.IgnLidarHd       => Elevation.Geopf.batch()
-        case Source.IcgcMet2         => 40
+        case Source.IcgcLidar2m      => 40
         case Source.GsiDem           => 40
         case Source.WalloniaMnt      => 40
         case Source.PmspLidar2017    => Int32.maxValue()
@@ -308,7 +308,7 @@ pub mod Elevation {
             case Source.Usgs3dep         => Elevation.ArcGis.sample(datasetOf(source)#service, "USGS 3DEP", places)
             case Source.LombardiaDtm5    => Elevation.ArcGis.sample(datasetOf(source)#service, "Lombardia DTM 5x5", places)
             case Source.IgnLidarHd       => Elevation.Geopf.sample(places)
-            case Source.IcgcMet2         => Elevation.Icgc.sample(places)
+            case Source.IcgcLidar2m      => Elevation.Icgc.sample(places)
             case Source.GsiDem           => Elevation.Gsi.sample(places)
             case Source.WalloniaMnt      => Elevation.Wallonie.sample(places)
             case Source.EmiliaRomagnaDtm => Elevation.ArcGis.sample(datasetOf(source)#service, "RER DTM 2022", places)

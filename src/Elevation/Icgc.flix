@@ -1,6 +1,5 @@
 /// The Institut Cartogràfic i Geològic de Catalunya's terrain model at 2 m, from its LiDAR
-/// survey of 2008-2011: Catalonia alone. It is the model once served as MET-2 at
-/// `icgc_mdt2m`, an address now gone.
+/// survey of 2008-2011: Catalonia alone.
 ///
 /// The model is served as a WMS and as nothing a place can be asked of directly, so a
 /// place is asked by `GetFeatureInfo` at the middle pixel of a map drawn round it, one
