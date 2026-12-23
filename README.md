@@ -160,11 +160,11 @@ To settle it from a race: on the West Straight a car covers 110 m in about 1.3 s
 
 `elevation <word> --fetch` samples the places a survey walks (`Elevation.placesOf`) from the source the circuit's config names, and keeps the source's own values as `circuits/<word>/elevation.json`.
 **A place whose height is kept is not asked for again**, and a run that fails half way keeps what it got: `--fetch` again asks for the rest. To sample a whole circuit anew, as when its source publishes a newer model, delete the file first.
-A source that refuses a request (a 4xx) is not asked again; one that answers 429 is left alone for as long as its `Retry-After` says, or 30 seconds.
+A source that refuses a request (a 4xx other than 429) is not asked again; one that answers 429 is left alone for as long as its `Retry-After` says, or 30 seconds. `Retry-After` accepts both delay-seconds and an HTTP-date, with a date rounded up so the next request is not sent before the named time. A named wait longer than 300 seconds stops the retry rather than making the run sleep that long; 5xx and transport failures otherwise get at most three attempts with backoff.
 The survey and the fence read them as they read the kept answer; how they are despiked, smoothed and thinned is `Survey.laidOut`'s, and a circuit keeping none is drawn without heights.
 
 **São Paulo's source is a point cloud no service answers a place of**, so `--fetch` reads every one of the city's 5,544 LiDAR tiles' headers to find the few the lap stands on, then streams those through `laszip4j` (LGPL-2.1) and keeps only the ground returns near a place; no tile is written to disk.
-The places are found on the tiles' SIRGAS 2000 / UTM 23S grid by `proj4j` (Apache 2.0); those two are the project's only Maven dependencies.
+The places are found on the tiles' SIRGAS 2000 / UTM 23S grid by `proj4j` (Apache 2.0); those two are the project's only Maven dependencies. Each calculated place is checkpointed as it goes, so a later tile or place failure does not discard the earlier heights.
 A height there is the median of the ground returns within 1 m of the place, or 1.5 m under a bridge, so it is read here rather than taken off a model; `resolution_m` says which radius.
 
 **The samples are keyed by the degrees they were asked at.** An answer re-fetched with any node moved leaves that place unsampled, and the survey and the fence refuse the circuit until `elevation <word> --fetch` samples it again; re-fetching an answer and re-sampling it are one change.

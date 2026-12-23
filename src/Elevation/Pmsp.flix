@@ -53,17 +53,72 @@ pub mod Elevation.Pmsp {
     }
 
     pub def sample(places: List[Place]): Result[String, List[Elevation.Sample]] \ { IO, Https } =
+        let answer = samplePartial(places);
+        match answer#problem {
+            case None    => Ok(answer#samples)
+            case Some(p) => Err(p)
+        }
+
+    /// Read tiles once in this run, but calculate and return places one at a time. If a
+    /// later tile or place fails, earlier heights are returned beside the problem so the
+    /// caller can checkpoint them. Tiles already read are reused for later places.
+    pub def samplePartial(places: List[Place]): Elevation.SampleBatch \ { IO, Https } =
+        samplePartialWith(places, _ -> Ok(()))
+
+    /// The same with a checkpoint after each place's height is calculated. This keeps a
+    /// long tile read resumable without asking for the bucket's headers again per place.
+    pub def samplePartialWith(places: List[Place], checkpoint: List[Elevation.Sample] -> Result[String, Unit] \ ef): Elevation.SampleBatch \ { IO, Https, ef } =
         let grids = List.map(Geodesy.Utm.gridOf(23, true), places);
         let cells = List.foldLeft((kept, at) -> List.foldLeft((acc, cell) -> Set.insert(cell, acc), kept, around(at)), Set.empty(), grids);
-        forM(
-            names   <- tileNames(None, Nil);
-            heads   <- Service.openings(List.map(urlOf, names), 227, who());
-            tiles   <- List.zip(names, heads) |> Result.traverse(match (name, head) -> tileOf(name, head));
-            wanted  = List.filter(tile -> List.exists(within(tile), grids), tiles);
-            kept    <- wanted |> Result.traverse(tile -> Service.streamed(urlOf(tile#name), who(), groundNear(tile, cells)));
-            byCell  = cellsOf(List.flatten(kept));
-            heights <- List.zip(places, grids) |> Result.traverse(match (at, grid) -> heightAt(byCell, at, grid))
-        ) yield heights
+        let setup = forM(
+            names <- tileNames(None, Nil);
+            heads <- Service.openings(List.map(urlOf, names), 227, who());
+            tiles <- List.zip(names, heads) |> Result.traverse(match (name, head) -> tileOf(name, head))
+        ) yield tiles;
+        match setup {
+            case Err(problem) => Elevation.sampleFailure(problem, Nil)
+            case Ok(tiles) =>
+                let wanted = List.filter(tile -> List.exists(within(tile), grids), tiles);
+                samplePlaces(List.zip(places, grids), wanted, cells, Nil, Nil, checkpoint)
+        }
+
+    def ensureTiles(toRead: List[Tile], cache: List[(String, List[Return])], cells: Set[Int64]): Result[String, List[(String, List[Return])]] \ { IO, Https } =
+        match toRead {
+            case Nil => Ok(cache)
+            case tile :: more =>
+                match List.find(pair -> fst(pair) == tile#name, cache) {
+                    case Some(_) => ensureTiles(more, cache, cells)
+                    case None =>
+                        match Service.streamed(urlOf(tile#name), who(), groundNear(tile, cells)) {
+                            case Err(problem) => Err(problem)
+                            case Ok(returns)  => ensureTiles(more, (tile#name, returns) :: cache, cells)
+                        }
+                }
+        }
+
+    def samplePlaces(pairs: List[(Place, Grid)], wanted: List[Tile], cells: Set[Int64], cache: List[(String, List[Return])], kept: List[Elevation.Sample], checkpoint: List[Elevation.Sample] -> Result[String, Unit] \ ef): Elevation.SampleBatch \ { IO, Https, ef } =
+        match pairs {
+            case Nil => Elevation.sampleBatch(List.reverse(kept))
+            case pair :: more =>
+                let at = fst(pair);
+                let grid = snd(pair);
+                let needed = List.filter(tile -> within(tile, grid), wanted);
+                match ensureTiles(needed, cache, cells) {
+                    case Err(problem) => Elevation.sampleFailure(problem, List.reverse(kept))
+                    case Ok(nextCache) =>
+                        let returns = nextCache |> List.map(snd) |> List.flatten;
+                        let byCell = cellsOf(returns);
+                        match heightAt(byCell, at, grid) {
+                            case Err(problem) => Elevation.sampleFailure(problem, List.reverse(kept))
+                            case Ok(sample) =>
+                                let now = sample :: kept;
+                                match checkpoint(List.reverse(now)) {
+                                    case Err(problem) => Elevation.sampleFailure(problem, List.reverse(now))
+                                    case Ok(_)        => samplePlaces(more, wanted, cells, nextCache, now, checkpoint)
+                                }
+                        }
+                }
+        }
 
     def urlOf(name: String): String = "${service()}/${name}"
 

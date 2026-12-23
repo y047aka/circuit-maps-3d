@@ -19,6 +19,9 @@ pub mod Service {
     import java.net.http.{HttpRequest => JHttpRequest}
     import java.net.http.{HttpResponse => JHttpResponse}
     import java.net.http.{HttpResponse$BodyHandlers => BodyHandlers}
+    import java.time.{Instant => JInstant}
+    import java.time.{ZonedDateTime => JZonedDateTime}
+    import java.time.format.{DateTimeFormatter => JDateTimeFormatter}
     import java.util.concurrent.CompletableFuture
     use Net.HttpRequest.HttpRequest
     use Net.HttpResponse.HttpResponse
@@ -82,19 +85,19 @@ pub mod Service {
     }
 
     /// One request sent, and what came back read: `asked` is who a failure names.
-    pub def send(request: HttpRequest, asked: String): Result[Failure, String] \ Https =
+    pub def send(request: HttpRequest, asked: String): Result[Failure, String] \ { IO, Https } =
         sendFor(request, asked, body -> kept(body, asked))
 
     /// One request sent to a service that answers in something other than JSON, and its
     /// body kept only where it holds `holding`: the HTML page a proxy answers with holds
     /// no such word.
-    pub def sendHolding(request: HttpRequest, asked: String, holding: String): Result[Failure, String] \ Https =
+    pub def sendHolding(request: HttpRequest, asked: String, holding: String): Result[Failure, String] \ { IO, Https } =
         sendFor(request, asked, body ->
             if (String.contains({substr = holding}, body)) Ok(body)
             else Err("${asked} answered with something that holds no ${holding}")
         )
 
-    def sendFor(request: HttpRequest, asked: String, read: String -> Result[String, String]): Result[Failure, String] \ Https =
+    def sendFor(request: HttpRequest, asked: String, read: String -> Result[String, String]): Result[Failure, String] \ { IO, Https } =
         match Https.send(request) {
             case Err(error)   => Err({status = None, after = None, problem = worded(error)})
             case Ok(response) => answered(response, asked, read)
@@ -104,19 +107,49 @@ pub mod Service {
     /// it answered with. Two things make a body no answer — a status that is no success,
     /// and text that is no JSON — and only the first of them is in the status: a service
     /// behind a proxy answers a request it let time out as 200 with an HTML page.
-    def answered(response: HttpResponse, asked: String, read: String -> Result[String, String]): Result[Failure, String] =
+    def answered(response: HttpResponse, asked: String, read: String -> Result[String, String]): Result[Failure, String] \ IO =
         let status = Net.HttpResponse.status(response);
         if (not Net.HttpResponse.isSuccess(response))
             Err({status = Some(status), after = retryAfter(Net.HttpResponse.headers(response)), problem = "${asked} answered ${status}"})
         else
             read(Net.HttpResponse.body(response)) |> Result.mapErr(problem -> {status = None, after = None, problem = problem})
 
-    /// The seconds a `Retry-After` names. Its other spelling, a date, is read as none.
-    pub def retryAfter(headers: Map[String, List[String]]): Option[Int32] =
+    /// The seconds a `Retry-After` names. Both delay-seconds and HTTP-date are accepted;
+    /// a date is rounded up so the next request is not sent before the named time.
+    pub def retryAfter(headers: Map[String, List[String]]): Option[Int32] \ IO =
+        let now = JInstant.now();
+        retryAfterAt(headers, now.toEpochMilli())
+
+    /// The same reading with an explicit current time, which keeps the date form testable.
+    pub def retryAfterAt(headers: Map[String, List[String]], nowMillis: Int64): Option[Int32] \ IO =
         Map.toList(headers)
             |> List.find(match (name, _) -> String.toLowerCase(name) == "retry-after")
             |> Option.flatMap(match (_, values) -> List.head(values))
-            |> Option.flatMap(value -> Int32.fromString(String.trim(value)))
+            |> Option.flatMap(value -> {
+                let spelled = String.trim(value);
+                match Int64.fromString(spelled) {
+                    case Some(seconds) if seconds >= 0i64 =>
+                        Some(Int64.clampToInt32(min = Int32.minValue(), max = Int32.maxValue(), seconds))
+                    case Some(_) => None
+                    case None    => httpDateSeconds(spelled, nowMillis)
+                }
+            })
+
+    def httpDateSeconds(value: String, nowMillis: Int64): Option[Int32] \ IO =
+        try {
+            let date = JZonedDateTime.parse(value, JDateTimeFormatter.RFC_1123_DATE_TIME);
+            let instant = date.toInstant();
+            let millis = instant.toEpochMilli() - nowMillis;
+            if (millis <= 0i64)
+                Some(0)
+            else {
+                // Ceiling division, without adding 999 to a potentially large Int64.
+                let seconds = (millis - 1i64) / 1000i64 + 1i64;
+                Some(Int64.clampToInt32(min = Int32.minValue(), max = Int32.maxValue(), seconds))
+            }
+        } catch {
+            case _: Throwable => None
+        }
 
     /// A transport failure as the report prints it: which kind, and what the client
     /// said about it.

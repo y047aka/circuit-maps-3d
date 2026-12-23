@@ -18,8 +18,23 @@ pub mod Elevation.Wallonie {
     pub def resolution(): Float64 = 0.5
 
     pub def sample(places: List[Place]): Result[String, List[Elevation.Sample]] \ { IO, Https } =
-        places
-            |> Result.traverse(at -> Elevation.sent(HttpRequest.get(urlOf(at)), "SPW MNT 2021-2022") |> Result.flatMap(sampleOf(at)))
+        let batch = samplePartial(places);
+        match batch#problem {
+            case None    => Ok(batch#samples)
+            case Some(p) => Err(p)
+        }
+
+    /// Ask one place at a time, returning earlier answers if a later place fails.
+    pub def samplePartial(places: List[Place]): Elevation.SampleBatch \ { IO, Https } =
+        def go(rest, kept) = match rest {
+            case Nil => Elevation.sampleBatch(List.reverse(kept))
+            case at :: more =>
+                match Elevation.sent(HttpRequest.get(urlOf(at)), "SPW MNT 2021-2022") |> Result.flatMap(sampleOf(at)) {
+                    case Ok(sample) => go(more, sample :: kept)
+                    case Err(problem) => Elevation.sampleFailure(problem, List.reverse(kept))
+                }
+        };
+        go(places, Nil)
 
     /// `identify` reads the map it would be drawn on as well as the place: a map a
     /// thousandth of a degree across, centred on the place, with no tolerance, answers the

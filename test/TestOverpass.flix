@@ -62,7 +62,7 @@ pub mod TestOverpass {
     /// A runner that bans this client is sent one question of the run and no more, and is
     /// told of once; the others go on being asked.
     @Test
-    def testARunnerThatBannedTheRunIsNotAskedAgain(): Unit \ Assert =
+    def testARunnerThatBannedTheRunIsNotAskedAgain(): Unit \ {Assert, IO} =
         let (first, second) = ("https://a.example/", "https://b.example/");
         let (sent, told) = region rc {
             let sent = Ref.fresh(rc, Nil);

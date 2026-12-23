@@ -141,6 +141,22 @@ pub mod Elevation {
         resolution = Float64
     }
 
+    /// A batch of samples, including the samples answered before a failure. Keeping the
+    /// partial answer is what lets a later run ask only for the places still missing.
+    pub type alias SampleBatch = {
+        samples = List[Sample],
+        problem = Option[String]
+    }
+
+    pub def sampleOutcome(problem: Option[String], samples: List[Sample]): SampleBatch =
+        {samples = samples, problem = problem}
+
+    pub def sampleBatch(samples: List[Sample]): SampleBatch =
+        sampleOutcome(None, samples)
+
+    pub def sampleFailure(problem: String, samples: List[Sample]): SampleBatch =
+        sampleOutcome(Some(problem), samples)
+
     /// The kept samples, read: as they are kept, and their heights by the degrees they
     /// were asked at.
     pub type alias Kept = {
@@ -264,26 +280,68 @@ pub mod Elevation {
     // ---------------------------------------------------------------- the asking
 
     /// The height of each of `places`: the one `have` holds, or else the source's, asked a
-    /// step at a time. What there is after each step is handed to `keep`, so that a run
-    /// that fails half way has its answers kept and the next asks only for the rest.
-    pub def gathered(places: List[Place], have: List[Sample], step: Int32, sample: List[Place] -> Result[String, List[Sample]] \ ef1, keep: List[Sample] -> Result[String, Unit] \ ef2): Result[String, List[Sample]] \ ef1 + ef2 =
+    /// step at a time. Both a complete step and the successful part of a failed step are
+    /// handed to `keep`, so that a run that fails half way has its answers kept and the
+    /// next asks only for the rest. Samples are written in the order the places were asked
+    /// in, rather than in the map's order.
+    pub def gathered(places: List[Place], have: List[Sample], step: Int32, sample: List[Place] -> SampleBatch \ ef1, keep: List[Sample] -> Result[String, Unit] \ ef2): Result[String, List[Sample]] \ ef1 + ef2 =
         let held = samples -> samples |> List.map(each -> (keyOf(each#place), each)) |> List.toMap;
         let kept = held(have);
         let wanting = List.filter(at -> not Map.memberOf(keyOf(at), kept), places);
         def go(steps, all) = match steps {
             case Nil => Ok(all)
             case some :: more =>
-                match sample(some) {
-                    case Err(problem) =>
-                        let got = List.count(at -> Map.memberOf(keyOf(at), all), places);
+                let batch = sample(some);
+                let now = Map.union(held(batch#samples), all);
+                let ordered = List.filterMap(at -> Map.get(keyOf(at), now), places);
+                let complete = merged -> match batch#problem {
+                    case Some(problem) =>
+                        let got = List.count(at -> Map.memberOf(keyOf(at), merged), places);
                         Err("${problem} (${got} of ${List.length(places)} places have a height kept: `--fetch` again asks for the rest)")
-                    case Ok(samples) =>
-                        let now = Map.union(held(samples), all);
-                        match keep(List.map(snd, Map.toList(now))) {
-                            case Err(problem) => Err(problem)
-                            case Ok(_)        => go(more, now)
-                        }
-                }
+                    case None => go(more, merged)
+                };
+                if (List.isEmpty(ordered))
+                    complete(now)
+                else
+                    match keep(ordered) {
+                        case Err(problem) => Err(problem)
+                        case Ok(_)        => complete(now)
+                    }
+        };
+        go(batches(step, wanting), kept)
+            |> Result.map(all -> List.filterMap(at -> Map.get(keyOf(at), all), places))
+
+    /// São Paulo calculates many places from one set of tiles. Its source can therefore
+    /// checkpoint after each place, while this IO-specific loop keeps the ordinary
+    /// `gathered` callback usable by pure callers and tests.
+    def gatheredIo(places: List[Place], have: List[Sample], step: Int32, sample: (List[Place], List[Sample] -> Result[String, Unit] \ IO) -> SampleBatch \ {IO, Net.Https.Https}, keep: List[Sample] -> Result[String, Unit] \ IO): Result[String, List[Sample]] \ {IO, Net.Https.Https} =
+        let held = samples -> samples |> List.map(each -> (keyOf(each#place), each)) |> List.toMap;
+        let kept = held(have);
+        let wanting = List.filter(at -> not Map.memberOf(keyOf(at), kept), places);
+        def go(steps, all) = match steps {
+            case Nil => Ok(all)
+            case some :: more =>
+                let checkpoint = samples -> {
+                    let now = Map.union(held(samples), all);
+                    let ordered = List.filterMap(at -> Map.get(keyOf(at), now), places);
+                    keep(ordered)
+                };
+                let batch = sample(some, checkpoint);
+                let now = Map.union(held(batch#samples), all);
+                let ordered = List.filterMap(at -> Map.get(keyOf(at), now), places);
+                let complete = merged -> match batch#problem {
+                    case Some(problem) =>
+                        let got = List.count(at -> Map.memberOf(keyOf(at), merged), places);
+                        Err("${problem} (${got} of ${List.length(places)} places have a height kept: `--fetch` again asks for the rest)")
+                    case None => go(more, merged)
+                };
+                if (List.isEmpty(ordered))
+                    complete(now)
+                else
+                    match keep(ordered) {
+                        case Err(problem) => Err(problem)
+                        case Ok(_)        => complete(now)
+                    }
         };
         go(batches(step, wanting), kept)
             |> Result.map(all -> List.filterMap(at -> Map.get(keyOf(at), all), places))
@@ -302,17 +360,18 @@ pub mod Elevation {
         case Source.PmspLidar2017    => Int32.maxValue()
     }
 
-    /// Some places asked of the circuit's source.
-    def ask(source: Source, places: List[Place]): Result[String, List[Sample]] \ { IO, Net.Https.Https } =
+    /// Some places asked of the circuit's source. A source returns the successful part of
+    /// a failed batch alongside its problem, so `gathered` can checkpoint it.
+    def ask(source: Source, places: List[Place]): SampleBatch \ { IO, Net.Https.Https } =
         match source {
-            case Source.Usgs3dep         => Elevation.ArcGis.sample(datasetOf(source)#service, "USGS 3DEP", places)
-            case Source.LombardiaDtm5    => Elevation.ArcGis.sample(datasetOf(source)#service, "Lombardia DTM 5x5", places)
-            case Source.IgnLidarHd       => Elevation.Geopf.sample(places)
-            case Source.IcgcLidar2m      => Elevation.Icgc.sample(places)
-            case Source.GsiDem           => Elevation.Gsi.sample(places)
-            case Source.WalloniaMnt      => Elevation.Wallonie.sample(places)
-            case Source.EmiliaRomagnaDtm => Elevation.ArcGis.sample(datasetOf(source)#service, "RER DTM 2022", places)
-            case Source.PmspLidar2017    => Elevation.Pmsp.sample(places)
+            case Source.Usgs3dep         => Elevation.ArcGis.samplePartial(datasetOf(source)#service, "USGS 3DEP", places)
+            case Source.LombardiaDtm5    => Elevation.ArcGis.samplePartial(datasetOf(source)#service, "Lombardia DTM 5x5", places)
+            case Source.IgnLidarHd       => Elevation.Geopf.samplePartial(places)
+            case Source.IcgcLidar2m      => Elevation.Icgc.samplePartial(places)
+            case Source.GsiDem           => Elevation.Gsi.samplePartial(places)
+            case Source.WalloniaMnt      => Elevation.Wallonie.samplePartial(places)
+            case Source.EmiliaRomagnaDtm => Elevation.ArcGis.samplePartial(datasetOf(source)#service, "RER DTM 2022", places)
+            case Source.PmspLidar2017    => Elevation.Pmsp.samplePartial(places)
         }
 
     /// How many times a request is asked before the run gives up: a source answers 504
@@ -338,9 +397,9 @@ pub mod Elevation {
             case (None, Some(429))  => 30
             case _                  => 0
         };
-        if (attempt >= tries() or not mendable or named > 300)
+        if (attempt >= tries() or not mendable or named < 0 or named > 300)
             None
-        else if (Int32.toInt64(1000 * named) > Time.Duration.toMillis(backoff(attempt)))
+        else if (Int32.toInt64(named) * 1000i64 > Time.Duration.toMillis(backoff(attempt)))
             Some(Time.Duration.of(named, Time.TimeUnit.Seconds))
         else
             Some(backoff(attempt))
@@ -353,7 +412,7 @@ pub mod Elevation {
     pub def sentHolding(request: Net.HttpRequest.HttpRequest, who: String, holding: String): Result[String, String] \ { IO, Net.Https.Https } =
         retried(() -> Service.sendHolding(request, who, holding), 1)
 
-    def retried(asking: Unit -> Result[Service.Failure, String] \ Net.Https.Https, attempt: Int32): Result[String, String] \ { IO, Net.Https.Https } =
+    def retried(asking: Unit -> Result[Service.Failure, String] \ { IO, Net.Https.Https }, attempt: Int32): Result[String, String] \ { IO, Net.Https.Https } =
         match asking() {
             case Ok(text) => Ok(text)
             case Err(failure) =>
@@ -462,7 +521,12 @@ pub mod Elevation {
                 forM(
                     plain    <- Survey.geometry(text, None, circuit, figures);
                     have     <- keptFrom(circuit, dataset);
-                    samples  <- Service.paced(() -> gathered(placesOf(plain#answer, plain#geometry), have, stepOf(source), ask(source), keep(circuit, dataset)));
+                    samples  <- Service.paced(() -> match source {
+                        case Source.PmspLidar2017 =>
+                            gatheredIo(placesOf(plain#answer, plain#geometry), have, stepOf(source), (some, checkpoint) -> Elevation.Pmsp.samplePartialWith(some, checkpoint), keep(circuit, dataset))
+                        case _ =>
+                            gathered(placesOf(plain#answer, plain#geometry), have, stepOf(source), some -> ask(source, some), keep(circuit, dataset))
+                    });
                     _        <- keep(circuit, dataset, samples);
                     surveyed <- Survey.geometry(text, Some(written(dataset, samples)), circuit, figures)
                 ) yield

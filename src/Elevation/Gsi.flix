@@ -13,8 +13,23 @@ pub mod Elevation.Gsi {
         "https://cyberjapandata2.gsi.go.jp/general/dem/scripts/getelevation.php"
 
     pub def sample(places: List[Place]): Result[String, List[Elevation.Sample]] \ { IO, Https } =
-        places
-            |> Result.traverse(at -> Elevation.sent(HttpRequest.get(urlOf(at)), "GSI elevation") |> Result.flatMap(sampleOf(at)))
+        let batch = samplePartial(places);
+        match batch#problem {
+            case None    => Ok(batch#samples)
+            case Some(p) => Err(p)
+        }
+
+    /// Ask one place at a time, returning earlier answers if a later place fails.
+    pub def samplePartial(places: List[Place]): Elevation.SampleBatch \ { IO, Https } =
+        def go(rest, kept) = match rest {
+            case Nil => Elevation.sampleBatch(List.reverse(kept))
+            case at :: more =>
+                match Elevation.sent(HttpRequest.get(urlOf(at)), "GSI elevation") |> Result.flatMap(sampleOf(at)) {
+                    case Ok(sample) => go(more, sample :: kept)
+                    case Err(problem) => Elevation.sampleFailure(problem, List.reverse(kept))
+                }
+        };
+        go(places, Nil)
 
     pub def urlOf(at: Place): String =
         "${service()}?lon=${Geometry.Write.number(at#lon)}&lat=${Geometry.Write.number(at#lat)}&outtype=JSON"

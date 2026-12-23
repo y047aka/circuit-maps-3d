@@ -18,8 +18,25 @@ pub mod Elevation.Icgc {
     pub def resolution(): Float64 = 2.0
 
     pub def sample(places: List[Place]): Result[String, List[Elevation.Sample]] \ { IO, Https } =
-        places
-            |> Result.traverse(at -> Elevation.sentHolding(HttpRequest.get(urlOf(at)), "ICGC terrain model", "value_0") |> Result.flatMap(sampleOf(at)))
+        let batch = samplePartial(places);
+        match batch#problem {
+            case None    => Ok(batch#samples)
+            case Some(p) => Err(p)
+        }
+
+    /// Ask one place at a time, returning earlier answers if a later place fails. The
+    /// holding is the response heading, not `value_0`: a valid response with no results
+    /// must reach `sampleOf` and be refused without being retried as a transport failure.
+    pub def samplePartial(places: List[Place]): Elevation.SampleBatch \ { IO, Https } =
+        def go(rest, kept) = match rest {
+            case Nil => Elevation.sampleBatch(List.reverse(kept))
+            case at :: more =>
+                match Elevation.sentHolding(HttpRequest.get(urlOf(at)), "ICGC terrain model", "GetFeatureInfo results") |> Result.flatMap(sampleOf(at)) {
+                    case Ok(sample) => go(more, sample :: kept)
+                    case Err(problem) => Elevation.sampleFailure(problem, List.reverse(kept))
+                }
+        };
+        go(places, Nil)
 
     /// A map 101 pixels square, a thousandth of a degree across, centred on the place: its
     /// middle pixel, the 51st, is the one whose centre stands at the place. WMS 1.3.0 lays
