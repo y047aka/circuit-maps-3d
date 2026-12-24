@@ -79,31 +79,38 @@ pub mod Elevation.Pmsp {
             case Err(problem) => Elevation.sampleFailure(problem, Nil)
             case Ok(tiles) =>
                 let wanted = List.filter(tile -> List.exists(within(tile), grids), tiles);
-                samplePlaces(List.zip(places, grids), wanted, cells, Nil, Nil, checkpoint)
+                let readTile = tile -> Service.streamed(urlOf(tile#name), who(), groundNear(tile, cells));
+                samplePlaces(List.zip(places, grids), wanted, Nil, Nil, readTile, checkpoint)
         }
 
-    def ensureTiles(toRead: List[Tile], cache: List[(String, List[Return])], cells: Set[Int64]): Result[String, List[(String, List[Return])]] \ { IO, Https } =
+    def ensureTiles(toRead: List[Tile], cache: List[(String, List[Return])], readTile: Tile -> Result[String, List[Return]] \ ef): Result[String, List[(String, List[Return])]] \ ef =
         match toRead {
             case Nil => Ok(cache)
             case tile :: more =>
                 match List.find(pair -> fst(pair) == tile#name, cache) {
-                    case Some(_) => ensureTiles(more, cache, cells)
+                    case Some(_) => ensureTiles(more, cache, readTile)
                     case None =>
-                        match Service.streamed(urlOf(tile#name), who(), groundNear(tile, cells)) {
+                        match readTile(tile) {
                             case Err(problem) => Err(problem)
-                            case Ok(returns)  => ensureTiles(more, (tile#name, returns) :: cache, cells)
+                            case Ok(returns)  => ensureTiles(more, (tile#name, returns) :: cache, readTile)
                         }
                 }
         }
 
-    def samplePlaces(pairs: List[(Place, Grid)], wanted: List[Tile], cells: Set[Int64], cache: List[(String, List[Return])], kept: List[Elevation.Sample], checkpoint: List[Elevation.Sample] -> Result[String, Unit] \ ef): Elevation.SampleBatch \ { IO, Https, ef } =
+    /// Calculate places with a caller-supplied tile reader. Keeping the reader separate
+    /// from the bucket setup lets a caller supply tiles already read, or a mock that
+    /// fails on a later tile, without changing the checkpointing path.
+    pub def samplePlacesWithReader(pairs: List[(Place, Grid)], wanted: List[Tile], readTile: Tile -> Result[String, List[Return]] \ ef1, checkpoint: List[Elevation.Sample] -> Result[String, Unit] \ ef2): Elevation.SampleBatch \ ef1 + ef2 =
+        samplePlaces(pairs, wanted, Nil, Nil, readTile, checkpoint)
+
+    def samplePlaces(pairs: List[(Place, Grid)], wanted: List[Tile], cache: List[(String, List[Return])], kept: List[Elevation.Sample], readTile: Tile -> Result[String, List[Return]] \ ef1, checkpoint: List[Elevation.Sample] -> Result[String, Unit] \ ef2): Elevation.SampleBatch \ ef1 + ef2 =
         match pairs {
             case Nil => Elevation.sampleBatch(List.reverse(kept))
             case pair :: more =>
                 let at = fst(pair);
                 let grid = snd(pair);
                 let needed = List.filter(tile -> within(tile, grid), wanted);
-                match ensureTiles(needed, cache, cells) {
+                match ensureTiles(needed, cache, readTile) {
                     case Err(problem) => Elevation.sampleFailure(problem, List.reverse(kept))
                     case Ok(nextCache) =>
                         let returns = nextCache |> List.map(snd) |> List.flatten;
@@ -114,7 +121,7 @@ pub mod Elevation.Pmsp {
                                 let now = sample :: kept;
                                 match checkpoint(List.reverse(now)) {
                                     case Err(problem) => Elevation.sampleFailure(problem, List.reverse(now))
-                                    case Ok(_)        => samplePlaces(more, wanted, cells, nextCache, now, checkpoint)
+                                    case Ok(_)        => samplePlaces(more, wanted, nextCache, now, readTile, checkpoint)
                                 }
                         }
                 }

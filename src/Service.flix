@@ -114,8 +114,8 @@ pub mod Service {
         else
             read(Net.HttpResponse.body(response)) |> Result.mapErr(problem -> {status = None, after = None, problem = problem})
 
-    /// The seconds a `Retry-After` names. Both delay-seconds and HTTP-date are accepted;
-    /// a date is rounded up so the next request is not sent before the named time.
+    /// The seconds a `Retry-After` names. Both delay-seconds and an RFC 1123 HTTP-date
+    /// are accepted; a date is rounded up so the next request is not sent before the named time.
     pub def retryAfter(headers: Map[String, List[String]]): Option[Int32] \ IO =
         let now = JInstant.now();
         retryAfterAt(headers, now.toEpochMilli())

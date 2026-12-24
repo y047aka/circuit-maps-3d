@@ -348,7 +348,8 @@ pub mod Elevation {
 
     /// The places asked for between two keepings: a request's worth of a source that takes
     /// many at once, a minute's of one that takes one, and all of São Paulo's, whose tiles
-    /// are read through once however many places stand on them.
+    /// are read through once however many places stand on them. São Paulo also checkpoints
+    /// inside that single step, after each place.
     def stepOf(source: Source): Int32 = match source {
         case Source.Usgs3dep         => Elevation.ArcGis.batch()
         case Source.LombardiaDtm5    => Elevation.ArcGis.batch()
@@ -535,14 +536,23 @@ pub mod Elevation {
         }
 
     def keep(circuit: Circuit, dataset: Dataset, samples: List[Sample]): Result[String, Unit] \ IO =
-        Cli.Errors.writeFile(Circuit.keptElevation(circuit), written(dataset, samples)) |> Result.mapErr(problem -> "${problem}")
+        Cli.Errors.writeFileAtomic(Circuit.keptElevation(circuit), written(dataset, samples)) |> Result.mapErr(problem -> "${problem}")
+
+    /// Read the samples a kept file offers for `dataset`. A malformed file is an error,
+    /// never an empty dataset: callers must not turn damage into a fresh full fetch.
+    pub def keptFromText(dataset: Dataset, text: String): Result[String, List[Sample]] =
+        read(text) |> Result.map(kept -> if (kept#dataset#service == dataset#service) kept#samples else Nil)
 
     /// The samples a circuit keeps of `dataset`: none where it keeps no file, or one read
-    /// off another service, whose heights are not to stand among this one's.
+    /// off another service, whose heights are not to stand among this one's. A malformed
+    /// kept file is refused rather than silently discarded: `--fetch` leaves it in place
+    /// so it can be repaired or removed deliberately.
     def keptFrom(circuit: Circuit, dataset: Dataset): Result[String, List[Sample]] \ IO =
         keptText(circuit) |> Result.flatMap(found -> match found {
-            case None       => Ok(Nil)
-            case Some(text) => read(text) |> Result.map(kept -> if (kept#dataset#service == dataset#service) kept#samples else Nil)
+            case None => Ok(Nil)
+            case Some(text) =>
+                keptFromText(dataset, text)
+                    |> Result.mapErr(problem -> "the kept elevation ${Circuit.keptElevation(circuit)} is malformed: ${problem}; repair or remove it before `--fetch`")
         })
 
     /// What the heights say of the lap: its lowest and highest points, and where round

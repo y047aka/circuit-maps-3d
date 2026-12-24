@@ -38,4 +38,9 @@ pub mod Cli.Errors {
         Util.Files.write(path, text) |>
             Result.mapErr(problem -> CliError.Write({path = path, message = problem}))
 
+    /// Write a checkpoint without exposing a partially written file to a later run.
+    pub def writeFileAtomic(path: String, text: String): Result[CliError, Unit] \ IO =
+        Util.Files.writeAtomic(path, text) |>
+            Result.mapErr(problem -> CliError.Write({path = path, message = problem}))
+
 }

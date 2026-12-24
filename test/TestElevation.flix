@@ -186,6 +186,56 @@ pub mod TestElevation {
         };
         Assert.assertTrue(refused("holds no ground return within 1.5 m of [-46.7001274,-23.7032239]", read(near(1.6, 0.0, 760.0) :: Nil)))
 
+    def pmspTile(name: String, grid: Geodesy.Utm.Grid): Elevation.Pmsp.Tile =
+        {
+            name = name,
+            scale = (1.0, 1.0, 1.0),
+            offset = (0.0, 0.0, 0.0),
+            west = grid#east - 0.1,
+            east = grid#east + 0.1,
+            south = grid#north - 0.1,
+            north = grid#north + 0.1
+        }
+
+    def pmspReturn(grid: Geodesy.Utm.Grid, up: Float64): Elevation.Pmsp.Return =
+        {east = grid#east, north = grid#north, up = up}
+
+    @Test
+    def testPmspCheckpointsEachPlaceBeforeALaterTileFails(): Unit \ Assert =
+        let at1 = {lon = -46.7001274, lat = -23.7032239};
+        let at2 = {lon = -46.7002274, lat = -23.7032239};
+        let at3 = {lon = -46.7003274, lat = -23.7032239};
+        let grid1 = Geodesy.Utm.gridOf(23, true, at1);
+        let grid2 = Geodesy.Utm.gridOf(23, true, at2);
+        let grid3 = Geodesy.Utm.gridOf(23, true, at3);
+        let tile1 = pmspTile("a.laz", grid1);
+        let tile2 = pmspTile("b.laz", grid2);
+        let tile3 = pmspTile("c.laz", grid3);
+        let readTile: Elevation.Pmsp.Tile -> Result[String, List[Elevation.Pmsp.Return]] = tile -> match tile#name {
+            case "a.laz" => Ok(pmspReturn(grid1, 760.0) :: Nil)
+            case "b.laz" => Ok(pmspReturn(grid2, 761.0) :: Nil)
+            case _       => Err("tile C failed")
+        };
+        let (outcome, kept, count) = region rc {
+            let kept: Ref[List[Float64], rc] = Ref.fresh(rc, Nil);
+            let count: Ref[Int32, rc] = Ref.fresh(rc, 0);
+            let outcome = Elevation.Pmsp.samplePlacesWithReader(
+                (at1, grid1) :: (at2, grid2) :: (at3, grid3) :: Nil,
+                tile1 :: tile2 :: tile3 :: Nil,
+                readTile,
+                (samples: List[Elevation.Sample]) -> {
+                    Ref.put(List.map(metresOf, samples), kept);
+                    Ref.put(Ref.get(count) + 1, count);
+                    Ok(())
+                }
+            );
+            (outcome, Ref.get(kept), Ref.get(count))
+        };
+        Assert.assertEq(expected = 2, count);
+        Assert.assertEq(expected = 760.0 :: 761.0 :: Nil, kept);
+        Assert.assertEq(expected = Some("tile C failed"), batchProblem(outcome));
+        Assert.assertEq(expected = 760.0 :: 761.0 :: Nil, batchMetres(outcome))
+
     /// A LAS header's opening: zeros, but for the ten little-endian doubles from byte 131 on.
     def header(doubles: List[Float64]): Vector[Int8] =
         let bytes = List.flatMap(x -> {
@@ -221,6 +271,8 @@ pub mod TestElevation {
         Assert.assertEq(expected = Some(60), Service.retryAfterAt(Map#{"Retry-After" => "Wed, 21 Oct 2026 07:28:00 GMT" :: Nil}, 1792567620500i64));
         Assert.assertEq(expected = Some(0), Service.retryAfterAt(Map#{"Retry-After" => "Wed, 21 Oct 2026 07:28:00 GMT" :: Nil}, 1792567680000i64));
         Assert.assertEq(expected = None, Service.retryAfterAt(Map#{"Retry-After" => "not a date" :: Nil}, 0i64));
+        Assert.assertEq(expected = None, Service.retryAfterAt(Map#{"Retry-After" => "Wednesday, 21-Oct-26 07:28:00 GMT" :: Nil}, 0i64));
+        Assert.assertEq(expected = None, Service.retryAfterAt(Map#{"Retry-After" => "Wed Oct 21 07:28:00 2026" :: Nil}, 0i64));
         Assert.assertEq(expected = None, Service.retryAfterAt(Map#{"Retry-After" => "-1" :: Nil}, 0i64));
         Assert.assertEq(expected = Some(Int32.maxValue()), Service.retryAfterAt(Map#{"Retry-After" => "2147483648" :: Nil}, 0i64));
         Assert.assertEq(expected = None, Service.retryAfterAt(Map.empty(), 0i64))
@@ -268,7 +320,26 @@ pub mod TestElevation {
         Assert.assertTrue(refused("answered 503 (1 of 2 places", got));
         Assert.assertEq(expected = 7.0 :: Nil, kept)
 
+    /// What is kept between steps is kept in the order the places were asked in,
+    /// not in the order of the map the heights are held in.
+    @Test
+    def testWhatIsKeptBetweenStepsKeepsTheAskedOrder(): Unit \ Assert =
+        let (got, kept): (Result[String, List[Elevation.Sample]], List[Elevation.Sample]) = region rc {
+            let kept: Ref[List[Elevation.Sample], rc] = Ref.fresh(rc, Nil);
+            let got = Elevation.gathered(places(), Nil, 1, some -> Elevation.sampleBatch(List.map(sampled(7.0), some)),
+                samples -> { Ref.put(samples, kept); Ok(()) });
+            (got, Ref.get(kept))
+        };
+        Assert.assertTrue(Result.isOk(got));
+        Assert.assertEq(expected = List.map(spelled, places()), List.map(each -> spelled(each#place), kept))
+
     def sampled(metres: Float64, at: Place): Elevation.Sample = {place = at, metres = metres, resolution = 1.0}
+
+    def metresOf(sample: Elevation.Sample): Float64 = sample#metres
+
+    def batchMetres(batch: Elevation.SampleBatch): List[Float64] = List.map(metresOf, batch#samples)
+
+    def batchProblem(batch: Elevation.SampleBatch): Option[String] = batch#problem
 
     // ---------------------------------------------------------------- the kept file
 
@@ -304,6 +375,11 @@ pub mod TestElevation {
         let text = "{\"source\": \"s\", \"license\": \"l\", \"datum\": \"d\", \"service\": \"u\", \"samples\": [\n{\"lon\":-97.64,\"lat\":30.13}\n]}";
         Assert.assertTrue(refused("sample 1 is not a place and a height", Elevation.read(text)));
         Assert.assertTrue(refused("names no datum", Elevation.read("{\"source\": \"s\", \"license\": \"l\", \"service\": \"u\", \"samples\": []}")))
+
+    @Test
+    def testAMalformedKeptFileIsNotAnEmptyDataset(): Unit \ Assert =
+        let dataset = Elevation.datasetOf(Elevation.Source.Usgs3dep);
+        Assert.assertTrue(refused("no JSON", Elevation.keptFromText(dataset, "not json")))
 
     def spelled(at: Place): String = Geometry.Write.coordinate(at#lon, at#lat)
 
