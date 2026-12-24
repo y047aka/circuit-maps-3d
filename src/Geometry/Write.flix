@@ -128,10 +128,14 @@ pub mod Geometry.Write {
     def frame(laid: Frame): String =
         "{\"origin\":{\"lat\":${number(laid#origin#lat)},\"lon\":${number(laid#origin#lon)}},\"parallel\":${number(laid#parallel)}}"
 
-    /// Where the heights were read off: the dataset, its licence and the datum they stand
-    /// above.
-    def heightSource(dataset: Elevation.Dataset): String =
-        "{\"source\":${text(dataset#name)},\"license\":${text(dataset#license)},\"datum\":${text(dataset#datum)}}"
+    /// Where the heights were read off: the dataset, its licence, the sentence its terms ask
+    /// for where they ask for one, and the datum they stand above.
+    pub def heightSource(dataset: Elevation.Dataset): String =
+        let attribution = match dataset#attribution {
+            case Some(sentence) => "\"attribution\":${text(sentence)},"
+            case None           => ""
+        };
+        "{\"source\":${text(dataset#name)},\"license\":${text(dataset#license)},${attribution}\"datum\":${text(dataset#datum)}}"
 
     /// Each point's height, to the tenth of a metre the metres are kept to.
     def heights(metres: List[Float64]): String =

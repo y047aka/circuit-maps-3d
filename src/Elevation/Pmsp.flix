@@ -53,17 +53,79 @@ pub mod Elevation.Pmsp {
     }
 
     pub def sample(places: List[Place]): Result[String, List[Elevation.Sample]] \ { IO, Https } =
+        let answer = samplePartial(places);
+        match answer#problem {
+            case None    => Ok(answer#samples)
+            case Some(p) => Err(p)
+        }
+
+    /// Read tiles once in this run, but calculate and return places one at a time. If a
+    /// later tile or place fails, earlier heights are returned beside the problem so the
+    /// caller can checkpoint them. Tiles already read are reused for later places.
+    pub def samplePartial(places: List[Place]): Elevation.SampleBatch \ { IO, Https } =
+        samplePartialWith(places, _ -> Ok(()))
+
+    /// The same with a checkpoint after each place's height is calculated. This keeps a
+    /// long tile read resumable without asking for the bucket's headers again per place.
+    pub def samplePartialWith(places: List[Place], checkpoint: List[Elevation.Sample] -> Result[String, Unit] \ ef): Elevation.SampleBatch \ { IO, Https, ef } =
         let grids = List.map(Geodesy.Utm.gridOf(23, true), places);
         let cells = List.foldLeft((kept, at) -> List.foldLeft((acc, cell) -> Set.insert(cell, acc), kept, around(at)), Set.empty(), grids);
-        forM(
-            names   <- tileNames(None, Nil);
-            heads   <- Service.openings(List.map(urlOf, names), 227, who());
-            tiles   <- List.zip(names, heads) |> Result.traverse(match (name, head) -> tileOf(name, head));
-            wanted  = List.filter(tile -> List.exists(within(tile), grids), tiles);
-            kept    <- wanted |> Result.traverse(tile -> Service.streamed(urlOf(tile#name), who(), groundNear(tile, cells)));
-            byCell  = cellsOf(List.flatten(kept));
-            heights <- List.zip(places, grids) |> Result.traverse(match (at, grid) -> heightAt(byCell, at, grid))
-        ) yield heights
+        let setup = forM(
+            names <- tileNames(None, Nil);
+            heads <- Service.openings(List.map(urlOf, names), 227, who());
+            tiles <- List.zip(names, heads) |> Result.traverse(match (name, head) -> tileOf(name, head))
+        ) yield tiles;
+        match setup {
+            case Err(problem) => Elevation.sampleFailure(problem, Nil)
+            case Ok(tiles) =>
+                let wanted = List.filter(tile -> List.exists(within(tile), grids), tiles);
+                let readTile = tile -> Service.streamed(urlOf(tile#name), who(), groundNear(tile, cells));
+                samplePlaces(List.zip(places, grids), wanted, Nil, Nil, readTile, checkpoint)
+        }
+
+    def ensureTiles(toRead: List[Tile], cache: List[(String, List[Return])], readTile: Tile -> Result[String, List[Return]] \ ef): Result[String, List[(String, List[Return])]] \ ef =
+        match toRead {
+            case Nil => Ok(cache)
+            case tile :: more =>
+                match List.find(pair -> fst(pair) == tile#name, cache) {
+                    case Some(_) => ensureTiles(more, cache, readTile)
+                    case None =>
+                        match readTile(tile) {
+                            case Err(problem) => Err(problem)
+                            case Ok(returns)  => ensureTiles(more, (tile#name, returns) :: cache, readTile)
+                        }
+                }
+        }
+
+    /// Calculate places with a caller-supplied tile reader. Keeping the reader separate
+    /// from the bucket setup lets a caller supply tiles already read, or a mock that
+    /// fails on a later tile, without changing the checkpointing path.
+    pub def samplePlacesWithReader(pairs: List[(Place, Grid)], wanted: List[Tile], readTile: Tile -> Result[String, List[Return]] \ ef1, checkpoint: List[Elevation.Sample] -> Result[String, Unit] \ ef2): Elevation.SampleBatch \ ef1 + ef2 =
+        samplePlaces(pairs, wanted, Nil, Nil, readTile, checkpoint)
+
+    def samplePlaces(pairs: List[(Place, Grid)], wanted: List[Tile], cache: List[(String, List[Return])], kept: List[Elevation.Sample], readTile: Tile -> Result[String, List[Return]] \ ef1, checkpoint: List[Elevation.Sample] -> Result[String, Unit] \ ef2): Elevation.SampleBatch \ ef1 + ef2 =
+        match pairs {
+            case Nil => Elevation.sampleBatch(List.reverse(kept))
+            case pair :: more =>
+                let at = fst(pair);
+                let grid = snd(pair);
+                let needed = List.filter(tile -> within(tile, grid), wanted);
+                match ensureTiles(needed, cache, readTile) {
+                    case Err(problem) => Elevation.sampleFailure(problem, List.reverse(kept))
+                    case Ok(nextCache) =>
+                        let returns = nextCache |> List.map(snd) |> List.flatten;
+                        let byCell = cellsOf(returns);
+                        match heightAt(byCell, at, grid) {
+                            case Err(problem) => Elevation.sampleFailure(problem, List.reverse(kept))
+                            case Ok(sample) =>
+                                let now = sample :: kept;
+                                match checkpoint(List.reverse(now)) {
+                                    case Err(problem) => Elevation.sampleFailure(problem, List.reverse(now))
+                                    case Ok(_)        => samplePlaces(more, wanted, nextCache, now, readTile, checkpoint)
+                                }
+                        }
+                }
+        }
 
     def urlOf(name: String): String = "${service()}/${name}"
 

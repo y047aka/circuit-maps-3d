@@ -16,23 +16,31 @@ pub mod Util.Files {
     /// `text` written at `path`, which is created or replaced. The directories
     /// above it are made first, because the kept files of a circuit not surveyed
     /// before land in a directory that does not exist yet.
-    pub def write(path: String, text: String): Result[String, Unit] \ IO = {
+    pub def write(path: String, text: String): Result[String, Unit] \ IO =
+        writeWith(false, path, text)
+
+    /// The same write, but a temporary sibling is moved into place with an atomic
+    /// rename. A failed write or rename leaves the previous file in place and cleans
+    /// up the temporary file.
+    pub def writeAtomic(path: String, text: String): Result[String, Unit] \ IO =
+        writeWith(true, path, text)
+
+    def writeWith(atomic: Bool, path: String, text: String): Result[String, Unit] \ IO = {
         let at = placed(path);
-        Fs.FileWrite.runWithIO(
-            () ->
-                Fs.MkDirs.runWithFileWrite(
-                    () ->
-                        Fs.MkDirs.mkDirs(parentOf(at))
-                )
-        )
-            |> Result.flatMap(
-                _ ->
-                    Fs.FileWrite.runWithIO(
-                        () ->
-                            Fs.WriteFile.runWithFileWrite(() -> Fs.WriteFile.write({str = text}, at))
-                    )
+        let action = () ->
+            Fs.MkDirs.runWithFileWrite(
+                () ->
+                    Fs.MkDirs.mkDirs(parentOf(at))
             )
-            |> Result.mapErr(e -> "${e}")
+            |> Result.flatMap(
+                _ -> Fs.WriteFile.runWithFileWrite(() -> Fs.WriteFile.write({str = text}, at))
+            );
+        let result =
+            if (atomic)
+                Fs.FileWrite.runWithIO(() -> Fs.FileWrite.withAtomicWrite(action))
+            else
+                Fs.FileWrite.runWithIO(action);
+        result |> Result.mapErr(e -> "${e}")
     }
 
     /// The names inside a directory — the kept evidence of a circuit no config

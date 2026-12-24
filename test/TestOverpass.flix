@@ -62,7 +62,7 @@ pub mod TestOverpass {
     /// A runner that bans this client is sent one question of the run and no more, and is
     /// told of once; the others go on being asked.
     @Test
-    def testARunnerThatBannedTheRunIsNotAskedAgain(): Unit \ Assert =
+    def testARunnerThatBannedTheRunIsNotAskedAgain(): Unit \ {Assert, IO} =
         let (first, second) = ("https://a.example/", "https://b.example/");
         let (sent, told) = region rc {
             let sent = Ref.fresh(rc, Nil);
@@ -70,7 +70,7 @@ pub mod TestOverpass {
             run {
                 Service.sparing(406, url -> Ref.put(url :: Ref.get(told), told), () -> {
                     foreach (url <- first :: second :: first :: second :: first :: Nil)
-                        discard Service.sendTelling(HttpRequest.get(url), "Overpass")
+                        discard Service.send(HttpRequest.get(url), "Overpass")
                 })
             } with handler Https {
                 def request(req, k) =

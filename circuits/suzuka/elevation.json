@@ -1,4 +1,4 @@
-{"source": "GSI digital elevation model (© 国土地理院)", "license": "GSI content terms of use (CC BY 4.0 compatible)", "datum": "Tokyo Bay mean sea level", "service": "https://cyberjapandata2.gsi.go.jp/general/dem/scripts/getelevation.php", "samples": [
+{"source": "GSI digital elevation model (© 国土地理院)", "license": "PDL1.0 (CC BY 4.0 compatible)", "attribution": "出典：「標高API」（国土地理院）（https://maps.gsi.go.jp/development/elevation_s.html）、PDL1.0（https://www.digital.go.jp/resources/open_data/public_data_license_v1.0）。circuit-maps-3d が加工して作成", "datum": "Tokyo Bay mean sea level", "service": "https://cyberjapandata2.gsi.go.jp/general/dem/scripts/getelevation.php", "samples": [
 {"lon":136.5386784,"lat":34.8449488,"metres":38.2,"resolution_m":5},
 {"lon":136.5383728,"lat":34.8452452,"metres":39.5,"resolution_m":5},
 {"lon":136.5381516,"lat":34.8454501,"metres":40.5,"resolution_m":5},

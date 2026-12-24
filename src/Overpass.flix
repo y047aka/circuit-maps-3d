@@ -133,7 +133,7 @@ pub mod Overpass {
             case entry :: left =>
                 match entry {
                     case (url, _) =>
-                        match Service.sendTelling(post(url, question), "Overpass") {
+                        match Service.send(post(url, question), "Overpass") {
                             case Err(failed) =>
                                 let status = failed#status;
                                 let problem = "${url}: ${failed#problem}${meaning(status)}";

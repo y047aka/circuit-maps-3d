@@ -18,9 +18,30 @@ pub mod Elevation.ArcGis {
     /// Every place sampled off the image server at `service`, a batch at a time, in the
     /// order the places were given. `who` is the name a failure is said in.
     pub def sample(service: String, who: String, places: List[Place]): Result[String, List[Elevation.Sample]] \ { IO, Https } =
-        Elevation.batches(batch(), places)
-            |> Result.traverse(some -> Elevation.sent(request(service, some), who) |> Result.flatMap(samplesOf(who, some)))
-            |> Result.map(List.flatten)
+        let answer = samplePartial(service, who, places);
+        match answer#problem {
+            case None    => Ok(answer#samples)
+            case Some(p) => Err(p)
+        }
+
+    /// The same request, but with successful samples from a failed batch kept alongside
+    /// its problem. A later run can therefore reuse them instead of asking again.
+    pub def samplePartial(service: String, who: String, places: List[Place]): Elevation.SampleBatch \ { IO, Https } =
+        def go(steps, kept) = match steps {
+            case Nil => Elevation.sampleBatch(List.reverse(kept))
+            case some :: more =>
+                match Elevation.sent(request(service, some), who) {
+                    case Err(problem) => Elevation.sampleFailure(problem, List.reverse(kept))
+                    case Ok(text) =>
+                        let answer = samplesPartial(who, some, text);
+                        let now = List.append(List.reverse(answer#samples), kept);
+                        match answer#problem {
+                            case Some(problem) => Elevation.sampleFailure(problem, List.reverse(now))
+                            case None          => go(more, now)
+                        }
+                }
+        };
+        go(Elevation.batches(batch(), places), Nil)
 
     def request(service: String, places: List[Place]): HttpRequest =
         HttpRequest.postWith("${service}/getSamples", form(places))
@@ -37,18 +58,26 @@ pub mod Elevation.ArcGis {
     /// place, or the sentence naming the first that has none. ArcGIS answers a request
     /// it refuses as 200 with an `error` member.
     pub def samplesOf(who: String, places: List[Place], text: String): Result[String, List[Elevation.Sample]] =
+        let answer = samplesPartial(who, places, text);
+        match answer#problem {
+            case None    => Ok(answer#samples)
+            case Some(p) => Err(p)
+        }
+
+    /// The successful part of a batch answer is retained even when another place has no
+    /// height or a sample is malformed.
+    pub def samplesPartial(who: String, places: List[Place], text: String): Elevation.SampleBatch =
         match Util.Json.parse(text) {
-            case Err(problem) => Err("${who}: ${problem}")
+            case Err(problem) => Elevation.sampleFailure("${who}: ${problem}", Nil)
             case Ok(Json.JObject(root)) =>
                 match (Map.get("error", root), Map.get("samples", root)) {
-                    case (Some(error), _) => Err("${who} refused the request: ${Util.Json.toCompactString(error)}")
+                    case (Some(error), _) => Elevation.sampleFailure("${who} refused the request: ${Util.Json.toCompactString(error)}", Nil)
                     case (None, Some(Json.JArray(items))) =>
-                        Vector.toList(items)
-                            |> Result.traverse(sampleOf(who))
-                            |> Result.flatMap(read -> matched(who, places, List.toMap(read), 0))
-                    case _ => Err("${who} answered no samples")
+                        let (read, problem) = readSamples(who, Vector.toList(items), Nil, None);
+                        matchPlaces(who, places, 0, List.toMap(read), Nil, problem)
+                    case _ => Elevation.sampleFailure("${who} answered no samples", Nil)
                 }
-            case Ok(_) => Err("${who} answered no samples")
+            case Ok(_) => Elevation.sampleFailure("${who} answered no samples", Nil)
         }
 
     /// One sample: the index it was asked at, and its height and resolution where the
@@ -76,16 +105,36 @@ pub mod Elevation.ArcGis {
             case _                     => None
         }
 
-    def matched(who: String, places: List[Place], read: Map[Int32, Option[(Float64, Float64)]], at: Int32): Result[String, List[Elevation.Sample]] =
+    def firstProblem(problem: Option[String], next: String): Option[String] =
+        match problem {
+            case Some(_) => problem
+            case None    => Some(next)
+        }
+
+    def readSamples(who: String, rest: List[Json], valid: List[(Int32, Option[(Float64, Float64)])], problem: Option[String]): (List[(Int32, Option[(Float64, Float64)])], Option[String]) =
+        match rest {
+            case Nil => (valid, problem)
+            case one :: more =>
+                match sampleOf(who, one) {
+                    case Ok(pair) => readSamples(who, more, pair :: valid, problem)
+                    case Err(p)   => readSamples(who, more, valid, firstProblem(problem, p))
+                }
+        }
+
+    def matchPlaces(who: String, places: List[Place], at: Int32, read: Map[Int32, Option[(Float64, Float64)]], kept: List[Elevation.Sample], problem: Option[String]): Elevation.SampleBatch =
         match places {
-            case Nil => Ok(Nil)
+            case Nil => Elevation.sampleOutcome(problem, List.reverse(kept))
             case place :: more =>
                 match Map.get(at, read) {
                     case Some(Some((height, resolution))) =>
-                        matched(who, more, read, at + 1)
-                            |> Result.map(rest -> {place = place, metres = height, resolution = resolution} :: rest)
-                    case Some(None) => Err("${who} holds no height at ${Geometry.Write.coordinate(place#lon, place#lat)}")
-                    case None       => Err("${who} answered no sample for ${Geometry.Write.coordinate(place#lon, place#lat)}")
+                        let sample = {place = place, metres = height, resolution = resolution};
+                        matchPlaces(who, more, at + 1, read, sample :: kept, problem)
+                    case Some(None) =>
+                        let p = "${who} holds no height at ${Geometry.Write.coordinate(place#lon, place#lat)}";
+                        matchPlaces(who, more, at + 1, read, kept, firstProblem(problem, p))
+                    case None =>
+                        let p = "${who} answered no sample for ${Geometry.Write.coordinate(place#lon, place#lat)}";
+                        matchPlaces(who, more, at + 1, read, kept, firstProblem(problem, p))
                 }
         }
 }
