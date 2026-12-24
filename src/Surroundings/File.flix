@@ -1,6 +1,8 @@
 /// A circuit's surroundings as the bytes a consumer reads, written and read back: a
 /// GeoJSON FeatureCollection whose profile is README's "The surroundings profile";
-/// `read` refuses what it forbids.
+/// `read` refuses what it forbids. The optional collection `elevation` and per-feature
+/// `elevation_m` arrays are read together, so a heighted file cannot silently lose its
+/// provenance or carry a height array out of step with its positions.
 ///
 /// Each area and each road is one line of the file, so a refreshed survey reads in
 /// review as the ways that moved.
@@ -29,15 +31,30 @@ pub mod Surroundings.File {
             case None     => ""
             case Some(at) => "  \"surveyed_at\": ${text(at)},\n"
         };
+        let height = match laid#elevation {
+            case None          => ""
+            case Some(dataset) => "  \"elevation\": ${datasetOf(dataset)},\n"
+        };
         let features = List.map(area, laid#areas) ++ List.map(road, laid#lines);
         "{\n"
             + "  \"type\": \"FeatureCollection\",\n"
             + "  \"attribution\": ${text(attribution())},\n"
             + "  \"license\": ${text(licence())},\n"
             + stamp
+            + height
             + "  \"extent\": ${extent(laid#extent)},\n"
             + "  \"features\": ${listed(features)}\n"
             + "}\n"
+
+    /// The dataset is kept whole in a surroundings file, including its service. The
+    /// service is useful provenance here and lets a heighted file be read without
+    /// guessing which provider supplied its samples.
+    def datasetOf(dataset: Elevation.Dataset): String =
+        let attribution = match dataset#attribution {
+            case Some(sentence) => "\"attribution\":${text(sentence)},"
+            case None           => ""
+        };
+        "{\"source\":${text(dataset#name)},\"license\":${text(dataset#license)},${attribution}\"datum\":${text(dataset#datum)},\"service\":${text(dataset#service)}}"
 
     def extent(box: Box): String =
         "{\"south\":${degrees(box#south)},\"west\":${degrees(box#west)},\"north\":${degrees(box#north)},\"east\":${degrees(box#east)}}"
@@ -48,13 +65,17 @@ pub mod Surroundings.File {
         else "[\n${String.intercalate(",\n", List.map(item -> "    ${item}", items))}\n  ]"
 
     def area(one: Area): String =
-        feature(one#kind, "Polygon", "[${points(one#ring)}]")
+        feature(one#kind, "Polygon", "[${points(one#ring)}]", one#elevation)
 
     def road(one: Road): String =
-        feature(one#kind, "LineString", points(one#line))
+        feature(one#kind, "LineString", points(one#line), one#elevation)
 
-    def feature(kind: String, shape: String, coordinates: String): String =
-        "{\"type\":\"Feature\",\"properties\":{\"kind\":${text(kind)}},\"geometry\":{\"type\":\"${shape}\",\"coordinates\":${coordinates}}}"
+    def feature(kind: String, shape: String, coordinates: String, elevation: Option[List[Float64]]): String =
+        let heights = match elevation {
+            case None          => ""
+            case Some(values)  => ",\"elevation_m\":${Geometry.Write.heights(values)}"
+        };
+        "{\"type\":\"Feature\",\"properties\":{\"kind\":${text(kind)}${heights}},\"geometry\":{\"type\":\"${shape}\",\"coordinates\":${coordinates}}}"
 
     def points(at: List[Place]): String =
         "[${String.intercalate(",", List.map(each -> "[${degrees(each#lon)},${degrees(each#lat)}]", at))}]"
@@ -84,14 +105,17 @@ pub mod Surroundings.File {
                     _        <- claimed("attribution", attribution(), root);
                     _        <- claimed("license", licence(), root);
                     box      <- boxOf(root);
+                    height   <- datasetAt(root);
                     features <- featuresOf(root);
                     split    <- areasFirst(features);
-                    _        <- inOrder(fst(split))
+                    _        <- inOrder(fst(split));
+                    _        <- heightsAgree(height, split)
                 ) yield {
                     extent     = box,
                     surveyedAt = Geometry.word("surveyed_at", root),
                     areas      = fst(split),
-                    lines      = snd(split)
+                    lines      = snd(split),
+                    elevation  = height
                 };
                 Result.mapErr(problem -> "${name}: ${problem}", laid)
             case Ok(_) => Err("${name}: the file is no JSON object")
@@ -117,6 +141,60 @@ pub mod Surroundings.File {
                     east  <- side("east")
                 ) yield {south = south, west = west, north = north, east = east}
             case _ => Err("it gives no extent")
+        }
+
+    /// The optional collection-level terrain dataset. Old surroundings files have no
+    /// `elevation` member and remain readable.
+    def datasetAt(root: Map[String, Json]): Result[String, Option[Elevation.Dataset]] =
+        match Map.get("elevation", root) {
+            case None => Ok(None)
+            case Some(Json.JObject(members)) =>
+                let word = key -> Geometry.word(key, members) |> Option.toOk("its elevation gives no ${key}");
+                forM(
+                    name    <- word("source");
+                    license <- word("license");
+                    datum   <- word("datum");
+                    service <- word("service")
+                ) yield Some({
+                    name = name,
+                    license = license,
+                    attribution = Geometry.word("attribution", members),
+                    datum = datum,
+                    service = service
+                })
+            case Some(_) => Err("its elevation is no object")
+        }
+
+    /// A feature's heights, aligned by index with its positions. A height array without
+    /// a collection dataset, or a dataset without heights on every feature, is refused
+    /// by `heightsAgree` below rather than silently drawing a partial elevation.
+    def heightsAt(props: Map[String, Json], expected: Int32): Result[String, Option[List[Float64]]] =
+        match Map.get("elevation_m", props) {
+            case None => Ok(None)
+            case Some(Json.JArray(items)) =>
+                if (Vector.length(items) != expected)
+                    Err("its elevation_m holds ${Vector.length(items)} heights for ${expected} positions")
+                else
+                    let read = each -> Geometry.number(each) |> Option.toOk("its elevation_m holds a non-number");
+                    Vector.toList(items) |> Result.traverse(read) |> Result.map(values -> Some(values))
+            case Some(_) => Err("its elevation_m is no array")
+        }
+
+    def heightsAgree(height: Option[Elevation.Dataset], split: (List[Area], List[Road])): Result[String, Unit] =
+        let areas = fst(split);
+        let roads = snd(split);
+        let all = List.map(one -> one#elevation, areas) ++ List.map(one -> one#elevation, roads);
+        match height {
+            case None =>
+                if (List.exists(each -> not Option.isEmpty(each), all))
+                    Err("features carry elevation_m but the collection carries no elevation dataset")
+                else
+                    Ok(())
+            case Some(_) =>
+                if (List.exists(each -> Option.isEmpty(each), all))
+                    Err("the collection carries an elevation dataset but a feature has no elevation_m")
+                else
+                    Ok(())
         }
 
     /// One feature read: an area where its geometry is a Polygon, a road where it is a
@@ -146,15 +224,17 @@ pub mod Surroundings.File {
                 match (Geometry.word("type", shape), Map.get("coordinates", shape)) {
                     case (Some("Polygon"), Some(Json.JArray(rings))) =>
                         forM(
-                            kind <- kindOf(props, Surroundings.Lay.areaKinds());
-                            ring <- ringOf(Vector.toList(rings))
-                        ) yield Drawn.AnArea({kind = kind, ring = ring})
+                            kind   <- kindOf(props, Surroundings.Lay.areaKinds());
+                            ring   <- ringOf(Vector.toList(rings));
+                            heights <- heightsAt(props, List.length(ring))
+                        ) yield Drawn.AnArea({kind = kind, ring = ring, elevation = heights})
                     case (Some("LineString"), Some(Json.JArray(positions))) =>
                         forM(
-                            kind <- kindOf(props, Surroundings.Lay.lineKinds());
-                            line <- Geometry.places("line", Vector.toList(positions));
-                            _    <- if (List.length(line) < 2) Err("its line holds fewer than two points") else Ok(())
-                        ) yield Drawn.ARoad({kind = kind, line = line})
+                            kind   <- kindOf(props, Surroundings.Lay.lineKinds());
+                            line   <- Geometry.places("line", Vector.toList(positions));
+                            _      <- if (List.length(line) < 2) Err("its line holds fewer than two points") else Ok(());
+                            heights <- heightsAt(props, List.length(line))
+                        ) yield Drawn.ARoad({kind = kind, line = line, elevation = heights})
                     case (Some(other), _) => Err("its geometry is a ${other}, neither a Polygon nor a LineString")
                     case (None, _)        => Err("its geometry names no type")
                 }

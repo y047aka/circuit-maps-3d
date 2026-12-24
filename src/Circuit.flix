@@ -494,6 +494,11 @@ pub mod Circuit {
     pub def keptElevation(circuit: Circuit): String =
         keptIn(circuit, keptElevationName())
 
+    /// Heights sampled for the published surroundings. This is separate from the lap's
+    /// cache: sampling a road or a building must not make a later lap fetch discard it.
+    pub def keptSurroundingsElevation(circuit: Circuit): String =
+        keptIn(circuit, keptSurroundingsElevationName())
+
     def keptIn(circuit: Circuit, name: String): String =
         "${inputDir()}/${circuit#word}/${name}"
 
@@ -532,13 +537,17 @@ pub mod Circuit {
     pub def keptElevationName(): String =
         "elevation.json"
 
+    /// The name the surroundings' sampled heights are kept under.
+    pub def keptSurroundingsElevationName(): String =
+        "surroundings-elevation.json"
+
     /// The names that say a directory was made for a circuit — the spec, the ones
-    /// `keptAnswer` and `keptElevation` write, and the ones the fence's warning looks for in a
-    /// directory it listed. The warning is the reading that can be wrong unnoticed: a
-    /// name spelled a second time somewhere is a directory it stops calling out, and a
-    /// fence that stays green.
+    /// `keptAnswer`, `keptElevation` and `keptSurroundingsElevation` write, and the ones
+    /// the fence's warning looks for in a directory it listed. The warning is the reading
+    /// that can be wrong unnoticed: a name spelled a second time somewhere is a directory
+    /// it stops calling out, and a fence that stays green.
     pub def keptNames(): List[String] =
-        specName() :: keptAnswerName() :: keptElevationName() :: Nil
+        specName() :: keptAnswerName() :: keptElevationName() :: keptSurroundingsElevationName() :: Nil
 
     /// A path's last part: the name a file is known by where a directory has been
     /// listed rather than a path authored. Everything above the name is dropped rather

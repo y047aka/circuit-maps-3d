@@ -50,6 +50,9 @@ pub mod TestCircuit {
             );
             Assert.assertTrue(
                 List.memberOf(Circuit.lastPart(Circuit.specOf(circuit)), Circuit.keptNames())
+            );
+            Assert.assertTrue(
+                List.memberOf(Circuit.lastPart(Circuit.keptSurroundingsElevation(circuit)), Circuit.keptNames())
             )
         }
 

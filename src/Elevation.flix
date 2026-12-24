@@ -2,10 +2,11 @@
 /// Overpass answer they were asked for, and the heights a geometry carries point for
 /// point beside its degrees.
 ///
-/// What is sampled is `placesOf`'s; a height is a source's reading at one of those places,
-/// never one interpolated here between two of them. ICGC and GSI answer one place per
-/// request, so sampling Barcelona takes some twenty minutes and Fuji thirty; a place whose
-/// height is kept is not asked again.
+/// The lap's places are `placesOf`'s; surroundings use `Surroundings.Height.places` with
+/// the same providers. A height is a source's reading at one of those places, never one
+/// interpolated here between two of them. ICGC and GSI answer one place per request, so
+/// sampling Barcelona takes some twenty minutes and Fuji thirty; a place whose height is
+/// kept is not asked again.
 ///
 /// The samples are keyed by the degrees they were asked at, spelled as the geometry file
 /// spells them. An answer re-fetched with a node moved leaves that node unsampled, and the
@@ -181,7 +182,12 @@ pub mod Elevation {
     /// once.
     pub def placesOf(reading: Answer, geometry: Survey.Geometry): List[Place] =
         let nodes = reading#elements |> List.filter(each -> each#kind == "node") |> List.filterMap(each -> each#at);
-        distinct(List.append(nodes, geometry#walked), Set.empty(), Nil)
+        distinctPlaces(List.append(nodes, geometry#walked))
+
+    /// Places in the order they were first asked for, without duplicates. Surroundings
+    /// use the same keying as a survey so a shared road and building place is sampled once.
+    pub def distinctPlaces(places: List[Place]): List[Place] =
+        distinct(places, Set.empty(), Nil)
 
     def distinct(places: List[Place], seen: Set[String], kept: List[Place]): List[Place] =
         match places {
@@ -192,8 +198,12 @@ pub mod Elevation {
                 else distinct(more, Set.insert(key, seen), one :: kept)
         }
 
-    def keyOf(place: Place): String =
+    pub def keyOf(place: Place): String =
         Geometry.Write.coordinate(place#lon, place#lat)
+
+    /// The height kept for one place, if the kept file has it.
+    pub def heightAt(kept: Kept, place: Place): Option[Float64] =
+        Map.get(keyOf(place), kept#heights)
 
     // ---------------------------------------------------------------- the heights
 
@@ -503,6 +513,17 @@ pub mod Elevation {
                     }
         }
 
+    /// Sample `places` from `source`, reusing `have` and checkpointing every successful
+    /// step. The caller chooses the kept file, so a survey and its surroundings can share
+    /// the providers without sharing a cache.
+    pub def gatheredForSource(source: Source, places: List[Place], have: List[Sample], keep: List[Sample] -> Result[String, Unit] \ IO): Result[String, List[Sample]] \ {IO, Clock} =
+        Service.paced(() -> match source {
+            case Source.PmspLidar2017 =>
+                gatheredIo(places, have, stepOf(source), (some, checkpoint) -> Elevation.Pmsp.samplePartialWith(some, checkpoint), keep)
+            case _ =>
+                gathered(places, have, stepOf(source), some -> ask(source, some), keep)
+        })
+
     /// The kept answer and the map's figures, which every survey of the circuit is laid
     /// from.
     def keptInputs(circuit: Circuit): Result[String, (String, Circuit.Figures)] \ IO =
@@ -522,12 +543,7 @@ pub mod Elevation {
                 forM(
                     plain    <- Survey.geometry(text, None, circuit, figures);
                     have     <- keptFrom(circuit, dataset);
-                    samples  <- Service.paced(() -> match source {
-                        case Source.PmspLidar2017 =>
-                            gatheredIo(placesOf(plain#answer, plain#geometry), have, stepOf(source), (some, checkpoint) -> Elevation.Pmsp.samplePartialWith(some, checkpoint), keep(circuit, dataset))
-                        case _ =>
-                            gathered(placesOf(plain#answer, plain#geometry), have, stepOf(source), some -> ask(source, some), keep(circuit, dataset))
-                    });
+                    samples  <- gatheredForSource(source, placesOf(plain#answer, plain#geometry), have, keep(circuit, dataset));
                     _        <- keep(circuit, dataset, samples);
                     surveyed <- Survey.geometry(text, Some(written(dataset, samples)), circuit, figures)
                 ) yield

@@ -1,7 +1,7 @@
 # circuit-maps-3d
 
 Racing circuits as surveyed GeoJSON: OpenStreetMap's map data in, one geometry per circuit out — the lap's centreline with how far round the lap every point stands and, where a source covers the circuit, the ground's height at each point, plus the pit lane.
-Beside each geometry, the ground round the lap — its roads, buildings, car parks and water — for a consumer to draw under it.
+Beside each geometry, the ground round the lap — its roads, buildings, car parks and water — for a consumer to draw under it. Where heights are sampled, roads carry a walked ground-height profile and areas carry one representative ground height.
 Each circuit's inputs — the spec the geometry was laid from, and the evidence it was surveyed from — are kept in the repository, so every published byte can be reproduced.
 
 | Word | Circuit | Heights |
@@ -26,6 +26,7 @@ Each circuit's inputs — the spec the geometry was laid from, and the evidence 
 | `circuits/<word>/spec.json` | the circuit's spec — lap length, timing lines, sectors, corners — read by hand off the series' circuit map; the survey stretches the lap to them; |
 | `circuits/<word>/overpass.json` | the Overpass answer the geometry was written from, kept by `--fetch`; |
 | `circuits/<word>/elevation.json` | the heights its places were sampled at, kept by `elevation --fetch`. |
+| `circuits/<word>/surroundings-elevation.json` | the surrounding roads' and areas' ground heights, kept separately by `surroundings-elevation --fetch`. |
 | `src/`, `test/` | The pipeline, a Flix project (`flix.toml`). |
 | `viewer/` | The viewer: an Elm SPA, bundled by Vite, that draws every circuit in 3D for review (below). The only npm project: it owns `package.json` and `pnpm-lock.yaml`. |
 | `docs/adding-a-circuit.md` | The steps of adding a circuit, or taking a newer map for one. |
@@ -75,15 +76,16 @@ One GeoJSON `FeatureCollection` (RFC 7946) per circuit, in EPSG:4326:
 - No other kind is written, and the features stand in drawing order: every area before every road, the areas widest first — by the box round each ring, degrees east by degrees north — so a building is drawn over the car park it stands in.
 - Degrees are `[lon, lat]` at the sixth decimal (some 0.1 m), with a point rounding onto the one before it dropped and a road left with fewer than two points dropped whole.
 - `attribution`, `license`, `surveyed_at` and `extent` are the collection's own members: the copyright the data is drawn on, the answer's `osm3s.timestamp_osm_base`, and the box it was asked of (below), which a consumer passes over.
+- Where ground heights are present, the collection also carries `elevation` — the terrain dataset's source, licence, attribution where required, datum and service — and every feature carries `elevation_m`, point for point beside its positions. Positions remain `[lon, lat]` pairs. An area uses one representative sample (the mean of its ring's vertices, excluding the closing duplicate) repeated at each ring position. A road is walked at the survey's 10 m spacing and carries a height for every walked position; its line is densified when heights are present. Files without heights remain valid. These are ground heights, not building roof heights or bridge decks; bridge and tunnel handling is a separate question from terrain sampling.
 
-`src/Surroundings/Lay.flix` lays an answer, `src/Surroundings/File.flix` writes it and is the reader that refuses what this profile forbids.
+`src/Surroundings/Lay.flix` lays an answer, `src/Surroundings/Height.flix` samples and applies ground heights, and `src/Surroundings/File.flix` writes and reads the profile, refusing height arrays that do not match their positions.
 
 ## Licence
 
 The code is under the Apache License 2.0 (`LICENSE`).
 OpenStreetMap data is © OpenStreetMap contributors, under the ODbL; every geometry, every surroundings file and every kept answer here is a derivative of it, and the written files carry the source relation and the licence in their own properties.
 A consumer drawing a surroundings file shows its `attribution` wherever the drawing is shown, and what it passes on of the data — a copy of the file, a changed one — goes on under the ODbL.
-Each height source's licence is written into the `elevation` property of the geometry it was sampled for.
+Each height source's licence is written into the `elevation` property of the geometry or surroundings collection it was sampled for.
 
 ## Commands
 
@@ -97,6 +99,7 @@ All commands run through the Nix flake, from anywhere in the checkout; paths res
 | `nix run .#geometry -- elevation <word> [--fetch]` | Sample the surveyed places' heights from the circuit's source |
 | `nix run .#geometry -- probe <lat>,<lon> [--radius <km>]` | Ask OpenStreetMap what relations stand at a place, before a circuit has a config |
 | `nix run .#geometry -- surroundings [<word> ...] [--fetch] [--answer <file>] [--write] [--question]` | Read each published surroundings file against the profile and its geometry's box; `--fetch` asks OpenStreetMap now, `--answer` lays from an answer fetched by hand, `--write` lays the file, `--question` prints what `--fetch` would ask |
+| `nix run .#geometry -- surroundings-elevation <word> [--answer <file>] [--fetch] [--write]` | Read the published surroundings (or a kept Overpass answer with `--answer`) and their separate height cache; `--fetch` asks the circuit's terrain source only for missing places, and `--write` lays the heighted GeoJSON |
 | `nix run .#test` | `flix test` — readings off fixtures, no network, no files written — then `test/check-sources.mjs` |
 | `nix run .#fence` | `survey` over every kept answer, then `regenerate`, then `surroundings`; what CI runs |
 | `nix run .#viewer -- [--base <ref>] [<Vite's flags>]` | The viewer's Vite dev server: the working tree's circuits in 3D at `http://127.0.0.1:8000/` |
@@ -165,6 +168,8 @@ A source that refuses a request (a 4xx other than 429) is not asked again; one t
 `elevation.json` is replaced by an atomic rename. A malformed existing file is refused rather than silently discarded; repair or remove it before running `--fetch` again.
 The survey and the fence read them as they read the kept answer; how they are despiked, smoothed and thinned is `Survey.laidOut`'s, and a circuit keeping none is drawn without heights.
 
+Surroundings have a separate cache, `circuits/<word>/surroundings-elevation.json`, so sampling roads and buildings never makes a later lap fetch discard them. Run `surroundings-elevation <word> --fetch --write` to add heights to the published GeoJSON. By default the command reads that GeoJSON rather than asking OpenStreetMap; `--answer <file>` lays from a kept surroundings Overpass answer instead. `--fetch` asks only the terrain source for places not already kept, reuses matching lap samples at the published six-decimal precision, and checkpoints partial answers. Without `--fetch`, it checks the cache and never reaches a service. It is deliberately not part of the ordinary `surroundings` refresh or the CI fence: walking every road at 10 m can require thousands of requests on the one-place sources, so height sampling is an explicit, per-circuit operation. Commit the cache and the heighted GeoJSON together.
+
 **São Paulo's source is a point cloud no service answers a place of**, so `--fetch` reads every one of the city's 5,544 LiDAR tiles' headers to find the few the lap stands on, then streams those through `laszip4j` (LGPL-2.1) and keeps only the ground returns near a place; no tile is written to disk.
 The places are found on the tiles' SIRGAS 2000 / UTM 23S grid by `proj4j` (Apache 2.0); those two are the project's only Maven dependencies. Each calculated place is checkpointed as it goes, so a later tile or place failure does not discard the earlier heights.
 A height there is the median of the ground returns within 1 m of the place, or 1.5 m under a bridge, so it is read here rather than taken off a model; `resolution_m` says which radius.
@@ -198,11 +203,13 @@ The circuit is named by the URL's fragment (`#le_mans`).
 
 **The box is the published geometry's** (`Surroundings.Lay.extentOf`), so the geometry is laid first.
 
-**No answer is kept for them**; the fence reads each file against the profile and its geometry's box instead (`Surroundings.flix` says why).
+**No Overpass answer is kept for them**; the fence reads each file against the profile and its geometry's box instead (`Surroundings.flix` says why). Surrounding height samples are kept separately as described above; a heighted file is also reapplied against that cache, with no network.
 
 **To refresh them**, ask again and lay the file down: `surroundings <word> --fetch` alone answers whether today's answer moves a way in the published file (a `surveyed_at` that moved alone is no change), and `--fetch --write` writes it. With no word, `surroundings` reads every circuit. The runners are those of every other question (below). When none of them answers, fetch by hand from any Overpass runner the question `surroundings <word> --question` prints — the box the geometry asks for today, which is not the published file's `extent` once the lap has moved — and lay from it: `surroundings <word> --answer <file> --write`. `--fetch --answer <file>` keeps what the runner answered at `<file>`, to read.
 
 A runner can answer from a database months old (`Overpass.runners`): a refresh that lands an older `surveyed_at` than the file it replaces is worth asking again.
+
+If the published file already has heights, a refresh reapplies the surrounding cache when it covers the fresh answer. If a new road or area is not covered, the refresh refuses rather than silently stripping the heights; run `surroundings-elevation <word> --fetch --write` to sample the missing places and lay the file again.
 
 ## The probe, and OpenStreetMap's answers
 

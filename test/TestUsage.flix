@@ -29,7 +29,8 @@ pub mod TestUsage {
         Assert.assertTrue(saysHelp(Regenerate.usage()));
         Assert.assertTrue(saysHelp(Probe.usage()));
         Assert.assertTrue(saysHelp(Elevation.usage()));
-        Assert.assertTrue(saysHelp(Surroundings.usage()))
+        Assert.assertTrue(saysHelp(Surroundings.usage()));
+        Assert.assertTrue(saysHelp(Surroundings.Height.usage()))
 
     /// The survey's usage is the one place a reader learns the flag that raises the
     /// network: a descriptor dropped from the flag table drops
@@ -52,6 +53,7 @@ pub mod TestUsage {
                     Regenerate.usage() ::
                     Elevation.usage() ::
                     Surroundings.usage() ::
+                    Surroundings.Height.usage() ::
                     Nil
         )
             Assert.assertTrue(String.startsWith({prefix = "usage: nix run .#geometry -- "}, usage))
@@ -67,7 +69,8 @@ pub mod TestUsage {
         Assert.assertTrue(saysUsage(Probe.arguments("--help" :: Nil)));
         Assert.assertTrue(saysUsage(Regenerate.arguments("--help" :: Nil)));
         Assert.assertTrue(saysUsage(Elevation.arguments("--help" :: Nil)));
-        Assert.assertTrue(saysUsage(Surroundings.arguments("--help" :: Nil)))
+        Assert.assertTrue(saysUsage(Surroundings.arguments("--help" :: Nil)));
+        Assert.assertTrue(saysUsage(Surroundings.Height.arguments("--help" :: Nil)))
 
     /// Two flags that cannot answer for one run are judged after `--help`, so a run
     /// that raised `--write` against `--freeze` and asked for help as well is
@@ -115,6 +118,24 @@ pub mod TestUsage {
                 case _                            => false
             }
         )
+
+    @Test
+    def testTheSurroundingsElevationTakesOneCircuitAndItsOptions(): Unit \ Assert =
+        Assert.assertTrue(
+            match Surroundings.Height.arguments("cota" :: "--fetch" :: "--write" :: Nil) {
+                case Cli.Args.Parsed.Asked(asked) => asked#fetch and asked#write and asked#circuit#word == "cota"
+                case _ => false
+            }
+        );
+        Assert.assertTrue(
+            match Surroundings.Height.arguments("cota" :: "--answer" :: "a.json" :: Nil) {
+                case Cli.Args.Parsed.Asked(asked) => asked#answer == Some("a.json") and not asked#fetch and not asked#write
+                case _ => false
+            }
+        );
+        Assert.assertTrue(refusedWith(Surroundings.Height.usage(), Surroundings.Height.arguments(Nil)));
+        Assert.assertTrue(refusedWith(Surroundings.Height.usage(), Surroundings.Height.arguments("nowhere" :: Nil)));
+        Assert.assertTrue(refusedWith(Surroundings.Height.usage(), Surroundings.Height.arguments("cota" :: "--answer" :: "--write" :: Nil)))
 
     /// `--question` prints one circuit's question and does nothing else: beside an
     /// answer, a fetch or a write, or for two circuits, it is refused.

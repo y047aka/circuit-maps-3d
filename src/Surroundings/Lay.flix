@@ -17,13 +17,18 @@ pub mod Surroundings.Lay {
     /// One filled shape: what kind of ground it is, and its ring in degrees.
     pub type alias Area = {
         kind = String,
-        ring = List[Place]
+        ring = List[Place],
+        // One representative ground height, repeated at each ring position. Areas keep
+        // their original ring; roads carry a height for every position of their line.
+        elevation = Option[List[Float64]]
     }
 
     /// One road: how much of a road it is, and its line in degrees.
     pub type alias Road = {
         kind = String,
-        line = List[Place]
+        line = List[Place],
+        // One height per position of `line`, aligned by index.
+        elevation = Option[List[Float64]]
     }
 
     /// The ground round one circuit: the box it was asked of, the moment of the map the
@@ -32,7 +37,10 @@ pub mod Surroundings.Lay {
         extent     = Box,
         surveyedAt = Option[String],
         areas      = List[Area],
-        lines      = List[Road]
+        lines      = List[Road],
+        // The terrain dataset shared by every height in this collection. `None` is the
+        // original, height-less surroundings profile.
+        elevation  = Option[Elevation.Dataset]
     }
 
     /// What one way is drawn as, if it is drawn at all.
@@ -140,8 +148,9 @@ pub mod Surroundings.Lay {
                 Ok({
                     extent     = extent,
                     surveyedAt = answer#surveyedAt,
-                    areas      = ordered(List.filterMap(each -> match each { case (Drawn.AsArea(kind), at) => Some({kind = kind, ring = at}), case _ => None }, drawn)),
-                    lines      = List.filterMap(each -> match each { case (Drawn.AsLine(kind), at) => Some({kind = kind, line = at}), case _ => None }, drawn)
+                    areas      = ordered(List.filterMap(each -> match each { case (Drawn.AsArea(kind), at) => Some({kind = kind, ring = at, elevation = None}), case _ => None }, drawn)),
+                    lines      = List.filterMap(each -> match each { case (Drawn.AsLine(kind), at) => Some({kind = kind, line = at, elevation = None}), case _ => None }, drawn),
+                    elevation  = None
                 })
         }
 
@@ -192,9 +201,14 @@ pub mod Surroundings.Lay {
 
     /// A way's degrees as they are drawn: each rounded to the sixth decimal, and a point
     /// rounding onto the one before it said once.
+    pub def roundPlace(at: Place): Place =
+        let lon = sixth(at#lon);
+        let lat = sixth(at#lat);
+        {lon = if (lon == 0.0) 0.0 else lon, lat = if (lat == 0.0) 0.0 else lat}
+
     pub def pointsOf(line: List[Place]): List[Place] =
         line
-            |> List.map(at -> {lon = sixth(at#lon), lat = sixth(at#lat)})
+            |> List.map(roundPlace)
             |> List.foldLeft((kept, at) -> match kept {
                 case last :: _ if last#lon == at#lon and last#lat == at#lat => kept
                 case _                                                       => at :: kept

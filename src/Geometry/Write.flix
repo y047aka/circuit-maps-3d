@@ -138,7 +138,7 @@ pub mod Geometry.Write {
         "{\"source\":${text(dataset#name)},\"license\":${text(dataset#license)},${attribution}\"datum\":${text(dataset#datum)}}"
 
     /// Each point's height, to the tenth of a metre the metres are kept to.
-    def heights(metres: List[Float64]): String =
+    pub def heights(metres: List[Float64]): String =
         "[${String.intercalate(",", List.map(each -> number(Geodesy.roundTenth(each)), metres))}]"
 
     /// How far round the lap each place stands.

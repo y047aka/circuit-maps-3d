@@ -18,6 +18,13 @@
 /// held instead, with no network, is that each published file reads as the profile
 /// (`Surroundings.File.read`) and still covers the box its geometry asks for: a lap
 /// re-surveyed beyond its old extent is a lap drawn over ground nobody asked for.
+///
+/// A file may also carry the optional ground heights laid by `Surroundings.Height`.
+/// Their samples live in `circuits/<word>/surroundings-elevation.json`, separately from
+/// the lap's cache. A refresh of an already heighted file reapplies that cache, and
+/// refuses rather than stripping heights when the fresh answer has places it does not cover.
+/// The no-network fence does the same reapplication, so edited or incomplete heights fail
+/// instead of passing as a profile-only file.
 pub mod Surroundings {
 
     use Circuit.Circuit
@@ -208,8 +215,9 @@ pub mod Surroundings {
 
     // ---------------------------------------------------------------- the check
 
-    /// One published file, read with no network: that it is a file of the profile, and
-    /// that it covers the box its circuit's geometry asks for today.
+    /// One published file, read with no network: that it is a file of the profile, that
+    /// it covers the box its circuit's geometry asks for today, and that a heighted file
+    /// still matches its surrounding cache.
     def checked(circuit: Circuit): Result[CliError, (Bool, List[String])] \ IO =
         let at = Circuit.surroundingsOf(circuit);
         match Util.Files.exists(at) {
@@ -219,14 +227,28 @@ pub mod Surroundings {
                 forM(
                     spelled <- Cli.Errors.readFile(at);
                     served  <- Surroundings.File.read(at, spelled) |> Result.mapErr(CliError.Reading);
+                    verified <- match served#elevation {
+                        case None => Ok(served)
+                        case Some(previousHeight) =>
+                            match circuit#elevation {
+                                case Some(source) if Elevation.datasetOf(source)#service == previousHeight#service =>
+                                    Surroundings.Height.reapply(circuit, served) |> Result.mapErr(problem -> CliError.Reading(problem))
+                                case _ =>
+                                    Err(CliError.Reading("${circuit#word}: the published surroundings use a different elevation source; run `surroundings-elevation ${circuit#word} --fetch` to sample them again"))
+                            }
+                    };
                     box     <- boxOf(circuit)
                 ) yield
-                    if (Circuit.extent(served#extent) == Circuit.extent(box))
-                        (true, "${circuit#word}: ${counted(served)}, covering the geometry's box" :: Nil)
-                    else
+                    if (Circuit.extent(served#extent) != Circuit.extent(box))
                         (false,
                             "${circuit#word}: ${at} was asked of ${Circuit.extent(served#extent)}, and the geometry now asks ${Circuit.extent(box)} — --fetch --write asks again"
                                 :: Nil)
+                    else if (Surroundings.File.file(verified) != Surroundings.File.file(served))
+                        (false,
+                            "${circuit#word}: ${at} does not match its surrounding height cache — run `surroundings-elevation ${circuit#word} --fetch --write`"
+                                :: Nil)
+                    else
+                        (true, "${circuit#word}: ${counted(served)}, covering the geometry's box" :: Nil)
         }
 
     /// Files under the surroundings directory no circuit answers to: a word misspelled,
@@ -259,8 +281,39 @@ pub mod Surroundings {
             spelled <- answerText(asked, circuit, box);
             answer  <- Overpass.Answer.read(spelled) |> Result.mapErr(problem -> CliError.Reading("${circuit#word}: the answer lays nothing: ${problem}"));
             laid    <- Surroundings.Lay.laid(box, answer) |> Result.mapErr(problem -> CliError.Reading("${circuit#word}: ${problem}"));
-            judged  <- landed(asked, circuit, Surroundings.File.file(laid), laid)
+            heighted <- preserveHeight(circuit, laid);
+            judged  <- landed(asked, circuit, Surroundings.File.file(heighted), heighted)
         ) yield judged
+
+    /// A refresh of an already heighted file must not silently strip its heights. Reuse
+    /// the separate cache when it covers the fresh answer; otherwise tell the reader to
+    /// fetch the surrounding heights explicitly before writing.
+    def preserveHeight(circuit: Circuit, laid: Surroundings): Result[CliError, Surroundings] \ IO =
+        let at = Circuit.surroundingsOf(circuit);
+        match Util.Files.exists(at) {
+            case Err(problem) => Err(CliError.Reading(problem))
+            case Ok(false) => Ok(laid)
+            case Ok(true) =>
+                match Cli.Errors.readFile(at) {
+                    case Err(problem) => Err(problem)
+                    case Ok(text) =>
+                        match Surroundings.File.read(at, text) {
+                            case Err(problem) => Err(CliError.Reading(problem))
+                            case Ok(previous) =>
+                                match previous#elevation {
+                                    case None => Ok(laid)
+                                    case Some(previousHeight) =>
+                                        match circuit#elevation {
+                                            case Some(source) if Elevation.datasetOf(source)#service == previousHeight#service =>
+                                                Surroundings.Height.reapply(circuit, laid)
+                                                    |> Result.mapErr(problem -> CliError.Reading(problem))
+                                            case _ =>
+                                                Err(CliError.Reading("${circuit#word}: the published surroundings use a different elevation source; run `surroundings-elevation ${circuit#word} --fetch` to sample them again"))
+                                        }
+                                }
+                        }
+                }
+        }
 
     /// The answer's text: asked of the runners, and kept where `--answer` says when it is
     /// named beside `--fetch`; or read from the file `--answer` names.
@@ -323,5 +376,9 @@ pub mod Surroundings {
             case None     => ""
             case Some(at) => ", surveyed at ${at}"
         };
-        "${List.length(laid#areas)} areas and ${List.length(laid#lines)} roads${stamp}"
+        let height = match laid#elevation {
+            case None          => ""
+            case Some(_)       => ", with ground heights"
+        };
+        "${List.length(laid#areas)} areas and ${List.length(laid#lines)} roads${height}${stamp}"
 }

@@ -96,7 +96,7 @@
         };
 
         apps = {
-          geometry = { type = "app"; program = "${geometryApp}/bin/geometry"; meta.description = "The geometry pipeline, one word at a time: survey | diff | regenerate | elevation | probe | surroundings (paths resolve from where the command is run)"; };
+          geometry = { type = "app"; program = "${geometryApp}/bin/geometry"; meta.description = "The geometry pipeline, one word at a time: survey | diff | regenerate | elevation | probe | surroundings | surroundings-elevation (paths resolve from where the command is run)"; };
           test     = { type = "app"; program = "${testApp}/bin/test";         meta.description = "flix test, then test/check-sources.mjs: no network, no files written"; };
           fence    = { type = "app"; program = "${fenceApp}/bin/fence";       meta.description = "Re-survey every kept Overpass answer and fail unless it reproduces the published geometry; read every published surroundings file"; };
           viewer   = { type = "app"; program = "${viewerApp}/bin/viewer";     meta.description = "Vite dev server for the viewer: the working tree's circuits in 3D on 127.0.0.1:8000 ([--base <ref>] [Vite's flags])"; };

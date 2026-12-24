@@ -118,7 +118,7 @@ pub mod TestSurroundings {
     /// answer writes the same bytes.
     @Test
     def testAreasAsWideKeepTheAnswersOrder(): Unit \ Assert =
-        let square = (kind, lon) -> {kind = kind, ring = {lon = lon, lat = 1.0} :: {lon = lon + 1.0, lat = 2.0} :: Nil};
+        let square = (kind, lon) -> {kind = kind, ring = {lon = lon, lat = 1.0} :: {lon = lon + 1.0, lat = 2.0} :: Nil, elevation = None};
         let ordered = Surroundings.Lay.ordered(square("water", 0.0) :: square("building", 5.0) :: square("parking", 9.0) :: Nil);
         Assert.assertTrue(List.map(one -> one#kind, ordered) == "water" :: "building" :: "parking" :: Nil)
 
@@ -146,10 +146,11 @@ pub mod TestSurroundings {
     def sample(): Surroundings.Lay.Surroundings = {
         extent     = {south = 47.90893, west = 0.20075, north = 47.96637, east = 0.25059},
         surveyedAt = Some("2026-12-20T14:08:18Z"),
-        areas      = {kind = "parking", ring = square(0.2, 47.9, 0.01)}
-                         :: {kind = "building", ring = square(0.2, 47.9, 0.000002)}
+        areas      = {kind = "parking", ring = square(0.2, 47.9, 0.01), elevation = None}
+                         :: {kind = "building", ring = square(0.2, 47.9, 0.000002), elevation = None}
                          :: Nil,
-        lines      = {kind = "major", line = {lon = -0.000001, lat = 47.9} :: {lon = 0.0, lat = 47.95} :: Nil} :: Nil
+        lines      = {kind = "major", line = {lon = -0.000001, lat = 47.9} :: {lon = 0.0, lat = 47.95} :: Nil, elevation = None} :: Nil,
+        elevation  = None
     }
 
     /// A GeoJSON FeatureCollection: the attribution the data is drawn on as its own
@@ -185,7 +186,8 @@ pub mod TestSurroundings {
         Assert.assertTrue(Surroundings.File.degrees(0.000123) == "0.000123");
         Assert.assertTrue(Surroundings.File.degrees(-97.6411) == "-97.6411");
         Assert.assertTrue(Surroundings.File.degrees(0.0) == "0");
-        Assert.assertTrue(Surroundings.File.degrees(-0.0000001) == "0")
+        Assert.assertTrue(Surroundings.File.degrees(-0.0000001) == "0");
+        Assert.assertTrue(Elevation.keyOf(Surroundings.Lay.roundPlace({lon = -0.0000001, lat = -0.0})) == "[0,0]")
 
     /// What is written reads back as what was laid.
     @Test
@@ -231,4 +233,94 @@ pub mod TestSurroundings {
         Assert.assertTrue(String.contains({substr = "features item 2 is wider"}, refusal(whole("${area("building", small)}, ${area("parking", wide)}"))));
         Assert.assertTrue(String.contains({substr = "features item 1 is a road standing before an area"}, refusal(whole("${road("minor", "[[0,0],[1,1]]")}, ${area("building", small)}"))));
         Assert.assertTrue(String.contains({substr = "carries no attribution"}, refusal("{'type': 'FeatureCollection', 'license': 'ODbL', 'features': []}")))
+
+    // ---------------------------------------------------------------- ground heights
+
+    def dataset(): Elevation.Dataset = {
+        name = "test terrain",
+        license = "CC0",
+        attribution = None,
+        datum = "test datum",
+        service = "https://example.org/terrain"
+    }
+
+    def heightInput(): Surroundings.Lay.Surroundings = {
+        extent = {south = -1.0, west = -1.0, north = 1.0, east = 1.0},
+        surveyedAt = None,
+        areas = {kind = "building", ring = square(0.0, 0.0, 0.001), elevation = None} :: Nil,
+        lines = {kind = "major", line = {lon = 0.0, lat = 0.0} :: {lon = 0.0002, lat = 0.0} :: Nil, elevation = None} :: Nil,
+        elevation = None
+    }
+
+    def keptFor(laid: Surroundings.Lay.Surroundings): Elevation.Kept =
+        let samples = Surroundings.Height.places(laid) |> List.map(at -> {place = at, metres = 100.0, resolution = 1.0});
+        {
+            dataset = dataset(),
+            samples = samples,
+            heights = samples |> List.map(each -> (Elevation.keyOf(each#place), each#metres)) |> List.toMap
+        }
+
+    @Test
+    def testAnAreaUsesOneRepresentativeHeightAndARoadIsWalked(): Unit \ Assert =
+        let laid = heightInput();
+        let representative = Surroundings.Height.representative(List.head(laid#areas) |> Option.getWithDefault({kind = "building", ring = Nil, elevation = None}));
+        Assert.assertTrue(Option.nonEmpty(representative));
+        let road = Surroundings.Height.roadPlaces({lon = 0.0, lat = 0.0} :: {lon = 0.0002, lat = 0.0} :: Nil);
+        Assert.assertEq(expected = 4, List.length(road));
+        let walked = {kind = "major", line = road, elevation = Some(List.repeat(List.length(road), 100.0))};
+        Assert.assertTrue(List.map(at -> Elevation.keyOf(at), Surroundings.Height.roadPlacesOf(walked)) == List.map(at -> Elevation.keyOf(at), road));
+        match Circuit.byWord("cota") {
+            case None => Assert.fail("cota is not configured")
+            case Some(circuit) =>
+                match Surroundings.Height.apply(circuit, laid, keptFor(laid)) {
+                    case Err(problem) => Assert.assertTrueWithMsg(false, problem)
+                    case Ok(heighted) =>
+                        let area = List.head(heighted#areas) |> Option.getWithDefault({kind = "building", ring = Nil, elevation = None});
+                        let line = List.head(heighted#lines) |> Option.getWithDefault({kind = "major", line = Nil, elevation = None});
+                        Assert.assertTrue(area#elevation == Some(List.repeat(List.length(area#ring), 100.0)));
+                        Assert.assertTrue(Option.nonEmpty(line#elevation));
+                        Assert.assertTrue(List.length(line#line) == List.length(Option.getWithDefault(Nil, line#elevation)));
+                        Assert.assertTrue(Option.map(each -> each#service, heighted#elevation) == Some("https://example.org/terrain"));
+                        Assert.assertTrue(List.map(at -> Elevation.keyOf(at), Surroundings.Height.places(heighted)) == List.map(at -> Elevation.keyOf(at), Surroundings.Height.places(laid)))
+                }
+        }
+
+    @Test
+    def testAHeightedFileReadsBackWithItsDatasetAndAlignedArrays(): Unit \ Assert =
+        let laid = heightInput();
+        match Circuit.byWord("cota") {
+            case None => Assert.fail("cota is not configured")
+            case Some(circuit) =>
+                match Surroundings.Height.apply(circuit, laid, keptFor(laid)) {
+                    case Err(problem) => Assert.assertTrueWithMsg(false, problem)
+                    case Ok(heighted) =>
+                        let text = Surroundings.File.file(heighted);
+                        match Surroundings.File.read("heighted", text) {
+                            case Err(problem) => Assert.assertTrueWithMsg(false, problem)
+                            case Ok(read) =>
+                                Assert.assertTrue(Option.map(each -> each#name, read#elevation) == Some("test terrain"));
+                                Assert.assertTrue(List.forAll(area -> Option.nonEmpty(area#elevation), read#areas));
+                                Assert.assertTrue(List.forAll(road -> Option.nonEmpty(road#elevation), read#lines));
+                                match Surroundings.Height.apply(circuit, read, keptFor(laid)) {
+                                    case Err(problem) => Assert.assertTrueWithMsg(false, problem)
+                                    case Ok(again) => Assert.assertTrue(Surroundings.File.file(again) == text)
+                                }
+                        }
+                }
+        }
+
+    @Test
+    def testAHeightArrayMustMatchItsPositions(): Unit \ Assert =
+        let laid = heightInput();
+        match Circuit.byWord("cota") {
+            case None => Assert.fail("cota is not configured")
+            case Some(circuit) =>
+                match Surroundings.Height.apply(circuit, laid, keptFor(laid)) {
+                    case Err(_) => Assert.fail("the fixture could not be heighted")
+                    case Ok(heighted) =>
+                        let text = Surroundings.File.file(heighted);
+                        let broken = String.replace(src = "\"elevation_m\":[100,100,100,100]", dst = "\"elevation_m\":[100]", text);
+                        Assert.assertTrue(String.contains({substr = "elevation_m holds 1 heights for 4 positions"}, refusal(broken)))
+                }
+        }
 }

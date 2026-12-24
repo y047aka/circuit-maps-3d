@@ -6,6 +6,7 @@
 //     nix run .#geometry -- regenerate [<circuit> ...] [--write | --freeze]
 //     nix run .#geometry -- probe     <lat>,<lon> [...] [--radius <km>]
 //     nix run .#geometry -- surroundings [<circuit> ...] [--fetch] [--answer <overpass.json>] [--write]
+//     nix run .#geometry -- surroundings-elevation <circuit> [--answer <overpass.json>] [--fetch] [--write]
 //
 // Each word is a module — its readings, its asking if it asks one, and its
 // printing; this is the dispatch of a word, the usage a wrong one is answered
@@ -33,6 +34,8 @@ def main(): Unit \ { Env, IO, Clock, Exit, Console } =
             Exit.exit(Regenerate.exitCode(rest))
         case "surroundings" :: rest =>
             Exit.exit(Surroundings.exitCode(rest))
+        case "surroundings-elevation" :: rest =>
+            Exit.exit(Surroundings.Height.exitCode(rest))
         case "survey" :: rest =>
             Exit.exit(Survey.exitCode(rest))
         case word :: _ =>
@@ -43,4 +46,4 @@ def main(): Unit \ { Env, IO, Clock, Exit, Console } =
 
 /// Each command's own usage: the flake app a reader types, beside the arguments it takes.
 def usage(): String =
-    Diff.usage() + "\n${Elevation.usage()}" + "\n${Probe.usage()}" + "\n${Regenerate.usage()}" + "\n${Surroundings.usage()}" + "\n${Survey.usage()}"
+    Diff.usage() + "\n${Elevation.usage()}" + "\n${Probe.usage()}" + "\n${Regenerate.usage()}" + "\n${Surroundings.usage()}" + "\n${Surroundings.Height.usage()}" + "\n${Survey.usage()}"
