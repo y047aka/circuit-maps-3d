@@ -122,9 +122,19 @@ pub mod TestElevation {
         Assert.assertTrue(String.contains({substr = "&WIDTH=101&HEIGHT=101&I=50&J=50&"}, Elevation.Icgc.urlOf(at)));
         match Elevation.Icgc.sampleOf(at, "GetFeatureInfo results:\n\n  Feature 0: \n    x = '2.262122'\n    y = '41.571101'\n    value_0 = '120.43'\n") {
             case Err(problem) => Assert.assertTrueWithMsg(false, problem)
-            case Ok(read)     => Assert.assertTrue(read#metres == 120.43 and read#resolution == 2.0)
+            case Ok(read)     => Assert.assertTrue(read#metres == 120.43 and read#resolution == 0.5)
         };
         Assert.assertTrue(refused("holds no height", Elevation.Icgc.sampleOf(at, "GetFeatureInfo results:\n\n    value_0 = '-9999'\n")))
+
+    @Test
+    def testIcgcHeightsOfAnotherSurveyAreNotReused(): Unit \ Assert =
+        // The survey of 2008-2011 was kept under the service's bare address.
+        let dataset = Elevation.datasetOf(Elevation.Source.IcgcLidar50cm);
+        let older = "{\"source\": \"s\", \"license\": \"l\", \"datum\": \"d\", \"service\": \"${Elevation.Icgc.service()}\", \"samples\": [{\"lon\":2.26,\"lat\":41.57,\"metres\":120.43}]}";
+        match Elevation.keptFromText(dataset, older) {
+            case Err(problem) => Assert.fail(problem)
+            case Ok(samples)  => Assert.assertTrue(List.isEmpty(samples))
+        }
 
     @Test
     def testIcgcNoResultsIsNotRetried(): Unit \ {Assert, IO} =

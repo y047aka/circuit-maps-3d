@@ -202,7 +202,7 @@ pub mod Circuit {
         word     = "barcelona",
         timedFrom = "finish",
         timingLine = Some({place = {lon = 2.262122, lat = 41.571101}, within = Some(25.0)}),
-        elevation = Some(Elevation.Source.IcgcLidar2m),
+        elevation = Some(Elevation.Source.IcgcLidar50cm),
         surroundingsElevation = None,
         file   = "geometry/barcelona.geojson",
         survey = "The Circuit de Barcelona-Catalunya"

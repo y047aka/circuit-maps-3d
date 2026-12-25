@@ -6,7 +6,7 @@ Each circuit's inputs — the spec the geometry was laid from, and the evidence 
 
 | Word | Circuit | Heights |
 | --- | --- | --- |
-| `barcelona` | Circuit de Barcelona-Catalunya | ICGC terrain model, 2 m |
+| `barcelona` | Circuit de Barcelona-Catalunya | ICGC terrain model, 0.5 m |
 | `cota` | Circuit of the Americas | USGS 3DEP |
 | `fuji` | Fuji Speedway | GSI |
 | `imola` | Autodromo Internazionale Enzo e Dino Ferrari | Emilia-Romagna DTM |

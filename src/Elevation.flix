@@ -5,7 +5,7 @@
 /// The lap's places are `placesOf`'s; surroundings use `Surroundings.Height.places` with
 /// the same providers. A height is a source's reading at one of those places, never one
 /// interpolated here between two of them. ICGC and GSI answer one place per request, so
-/// sampling Barcelona takes some twenty minutes and Fuji thirty; a place whose height is
+/// sampling Barcelona takes some forty minutes and Fuji an hour; a place whose height is
 /// kept is not asked again.
 ///
 /// The samples are keyed by the degrees they were asked at, spelled as the geometry file
@@ -34,7 +34,7 @@ pub mod Elevation {
     pub enum Source with Eq {
         case Usgs3dep
         case IgnLidarHd
-        case IcgcLidar2m
+        case IcgcLidar50cm
         case LombardiaDtm5
         case GsiDem
         case GsiTiles
@@ -56,7 +56,7 @@ pub mod Elevation {
 
     /// Every source, in no order a reader depends on.
     pub def sources(): List[Source] =
-        Source.Usgs3dep :: Source.IgnLidarHd :: Source.IcgcLidar2m :: Source.LombardiaDtm5 :: Source.GsiDem :: Source.GsiTiles :: Source.WalloniaMnt :: Source.EmiliaRomagnaDtm :: Source.PmspLidar2017 :: Nil
+        Source.Usgs3dep :: Source.IgnLidarHd :: Source.IcgcLidar50cm :: Source.LombardiaDtm5 :: Source.GsiDem :: Source.GsiTiles :: Source.WalloniaMnt :: Source.EmiliaRomagnaDtm :: Source.PmspLidar2017 :: Nil
 
     /// The source a kept dataset was sampled from, known by its service.
     pub def sourceOf(dataset: Dataset): Option[Source] =
@@ -79,12 +79,12 @@ pub mod Elevation {
             datum       = "NGF-IGN69",
             service     = Elevation.Geopf.service()
         }
-        case Source.IcgcLidar2m => {
-            name        = "Model d'elevacions del terreny 2 m, LiDAR 2008-2011 (© Institut Cartogràfic i Geològic de Catalunya)",
+        case Source.IcgcLidar50cm => {
+            name        = "Model d'elevacions del terreny 50 cm, LiDAR 2021-2023 (© Institut Cartogràfic i Geològic de Catalunya)",
             license     = "CC BY 4.0",
             attribution = None,
             datum       = "mean sea level at Alicante",
-            service     = Elevation.Icgc.service()
+            service     = Elevation.Icgc.dataset()
         }
         case Source.LombardiaDtm5 => {
             name        = "DTM 5x5 (© Regione Lombardia)",
@@ -379,7 +379,7 @@ pub mod Elevation {
         case Source.LombardiaDtm5    => Elevation.ArcGis.batch()
         case Source.EmiliaRomagnaDtm => Elevation.ArcGis.batch()
         case Source.IgnLidarHd       => Elevation.Geopf.batch()
-        case Source.IcgcLidar2m      => 40
+        case Source.IcgcLidar50cm      => 40
         case Source.GsiDem           => 40
         case Source.GsiTiles         => Int32.maxValue()
         case Source.WalloniaMnt      => Elevation.Wallonie.batch()
@@ -396,7 +396,7 @@ pub mod Elevation {
         case Source.LombardiaDtm5    => Some(Elevation.ArcGis.batch())
         case Source.EmiliaRomagnaDtm => Some(Elevation.ArcGis.batch())
         case Source.IgnLidarHd       => Some(Elevation.Geopf.batch())
-        case Source.IcgcLidar2m      => Some(1)
+        case Source.IcgcLidar50cm      => Some(1)
         case Source.GsiDem           => Some(1)
         case Source.WalloniaMnt      => Some(Elevation.Wallonie.batch())
     }
@@ -427,7 +427,7 @@ pub mod Elevation {
             case Source.Usgs3dep         => Elevation.ArcGis.samplePartial(datasetOf(source)#service, "USGS 3DEP", places)
             case Source.LombardiaDtm5    => Elevation.ArcGis.samplePartial(datasetOf(source)#service, "Lombardia DTM 5x5", places)
             case Source.IgnLidarHd       => Elevation.Geopf.samplePartial(places)
-            case Source.IcgcLidar2m      => Elevation.Icgc.samplePartial(places)
+            case Source.IcgcLidar50cm      => Elevation.Icgc.samplePartial(places)
             case Source.GsiDem           => Elevation.Gsi.samplePartial(places)
             case Source.GsiTiles         => Elevation.GsiTiles.samplePartial(places)
             case Source.WalloniaMnt      => Elevation.Wallonie.samplePartial(places)

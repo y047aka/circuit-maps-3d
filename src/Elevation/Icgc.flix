@@ -1,5 +1,5 @@
-/// The Institut Cartogràfic i Geològic de Catalunya's terrain model at 2 m, from its LiDAR
-/// survey of 2008-2011: Catalonia alone.
+/// The Institut Cartogràfic i Geològic de Catalunya's terrain model at 0.5 m, from its LiDAR
+/// survey of 2021-2023: Catalonia alone.
 ///
 /// The model is served as a WMS and as nothing a place can be asked of directly, so a
 /// place is asked by `GetFeatureInfo` at the middle pixel of a map drawn round it, one
@@ -13,9 +13,13 @@ pub mod Elevation.Icgc {
     pub def service(): String =
         "https://geoserveis.icgc.cat/servei/catalunya/elevacions-territorial/wms"
 
-    def layer(): String = "model-elevacions-terreny-catalunya-lidar-2m-2008-2011"
+    def layer(): String = "model-elevacions-terreny-catalunya-lidar-50cm-2021-2023"
 
-    pub def resolution(): Float64 = 2.0
+    /// The model as a kept file names it. The one address serves every model ICGC has
+    /// surveyed, so it is told apart by its layer: heights kept of another are not its own.
+    pub def dataset(): String = "${service()}?LAYERS=${layer()}"
+
+    pub def resolution(): Float64 = 0.5
 
     pub def sample(places: List[Place]): Result[String, List[Elevation.Sample]] \ { IO, Https } =
         let batch = samplePartial(places);
