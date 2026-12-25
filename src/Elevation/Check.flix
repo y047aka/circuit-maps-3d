@@ -111,9 +111,14 @@ pub mod Elevation.Check {
     // ---------------------------------------------------------------- the asking
 
     /// The lap's kept file, then the surroundings'; one that is not kept is not asked of.
+    /// Each asking keeps its own pace, so the pause between the two is held here.
     def asking(asked: Request): Outcome \ {IO, Clock} =
         let circuit = asked#circuit;
         let lap = checked(asked, "lap", circuit#elevation, Circuit.keptElevation(circuit));
+        match lap {
+            case Ok(Some(_)) => Net.HttpLayer.sleep(Time.Duration.toMillis(Service.pace()))
+            case _           => ()
+        };
         let around = checked(asked, "surroundings", Circuit.surroundingsSource(circuit), Circuit.keptSurroundingsElevation(circuit));
         match (lap, around) {
             case (Err(problem), _) => Outcome.Failed(problem)
