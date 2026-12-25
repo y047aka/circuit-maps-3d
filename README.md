@@ -224,7 +224,7 @@ If the published file already has heights, a refresh reapplies the surrounding c
 
 A 406 from overpass-api.de is a ban its operators placed by hand: ask them about it before running again, and do not change the User-Agent to pass it ([the operators' own words](https://github.com/drolbr/Overpass-API/issues/791)).
 
-`Service.flix` spells a run's name, its pace and the reading of what a service answered with, for Overpass and the elevation sources alike.
+`Service.flix` spells a run's name, its pace and the reading of what a service answered with, for Overpass and the elevation sources alike. `Service.pace()` waits 3 seconds between requests.
 **A proxy answers a timed-out request as 200 with an HTML page**, so that reading — beside `Geodesy.earthMetres` — is held to one spelling by `test/check-sources.mjs`: a second reading asking only the status would hand HTML on as a geometry.
 
 ## Wiring a test cannot see

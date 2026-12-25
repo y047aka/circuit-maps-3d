@@ -34,7 +34,7 @@ pub mod Service {
     pub def userAgent(): String = "circuit-maps-3d/1.0 (circuit geometry)"
 
     /// The shortest interval between two requests of one run.
-    pub def pace(): Duration = Duration.of(1500, Time.TimeUnit.Milliseconds)
+    pub def pace(): Duration = Duration.of(3000, Time.TimeUnit.Milliseconds)
 
     /// The handlers one run asks through: the User-Agent every request carries, the
     /// pace between them, and the client underneath.

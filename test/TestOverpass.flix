@@ -37,7 +37,7 @@ pub mod TestOverpass {
         Assert.assertTrue(Duration.toMillis(rest()) >= 30000i64);
         Assert.assertTrue(Duration.toMillis(patience()) > 135000i64);
         Assert.assertTrue(String.contains({substr = "[timeout:120]"}, Overpass.Query.survey(1i64)));
-        Assert.assertTrue(Duration.toMillis(pace()) == 1500i64)
+        Assert.assertTrue(Duration.toMillis(pace()) == 3000i64)
 
     /// A busy runner is asked again; a runner with nothing at its address is left for the
     /// next, and so is one that banned this client; a question no runner can read ends the
