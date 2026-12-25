@@ -89,7 +89,7 @@ pub mod Overpass {
     /// A runner that answers 406 is reported and not asked again before the run is over:
     /// a client that goes on asking past a ban has its address banned too.
     pub def paced(asking: Unit -> a \ ef): a \ (ef - Https) + { IO, Clock } =
-        Service.paced(() -> Service.sparing(406, banned, asking))
+        Service.pacedSparing(406, banned, asking)
 
     def banned(url: String): Unit \ IO =
         Console.runWithIO(() -> Console.eprintln("warning: ${url} answered 406${meaning(Some(406))}. This run asks it nothing more."))

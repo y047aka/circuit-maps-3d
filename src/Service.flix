@@ -10,6 +10,7 @@
 /// each is read by its status alone, and a store is not paced as a service is.
 pub mod Service {
 
+    use IoError.ErrorKind
     use IoError.IoError
 
     import java.io.InputStream
@@ -37,13 +38,78 @@ pub mod Service {
     pub def pace(): Duration = Duration.of(3000, Time.TimeUnit.Milliseconds)
 
     /// The handlers one run asks through: the User-Agent every request carries, the
-    /// pace between them, and the client underneath.
+    /// pace between them, and the client underneath. The handler executes each request
+    /// itself after waiting, rather than relying on a nested default HTTPS handler to
+    /// preserve the pace.
     pub def paced(asking: Unit -> a \ ef): a \ (ef - Https) + { IO, Clock } =
-        Net.Https.runWithIO(() ->
-            Net.Https.withDefaultHeaders(headers(), () ->
-                Net.Https.withMinInterval({interval = pace()}, () -> asking())
-            )
-        )
+        region rc {
+            let last = Ref.fresh(rc, 0i64);
+            let client = Net.HttpLayer.newDefaultClient();
+            run {
+                asking()
+            } with handler Https {
+                def request(req, k) = {
+                    let now = Clock.now();
+                    let wait = Duration.toMillis(pace()) - (now - Ref.get(last));
+                    if (wait > 0i64) { Net.HttpLayer.sleep(wait) };
+                    Ref.put(Clock.now(), last);
+                    let HttpRequest(x) = req;
+                    let merged = Map.unionWith((reqVals, _) -> reqVals, x#headers, headers());
+                    let asked = HttpRequest({headers = merged | x});
+                    k(Net.HttpLayer.execute(validHttps, client, asked))
+                }
+            }
+        }
+
+    /// The same pace and default headers as `paced`, with an additional per-URL
+    /// response cache for statuses such as Overpass's 406 ban. The cache is checked
+    /// before waiting or executing a request, so a banned address is not asked again.
+    pub def pacedSparing(status: Int32, told: String -> Unit \ ef1, asking: Unit -> a \ ef2): a \ (ef2 - Https) + ef1 + {IO, Clock} =
+        let client = Net.HttpLayer.newDefaultClient();
+        pacedSparingWith(status, told, Net.HttpLayer.execute(validHttps, client), asking)
+
+    /// The executor-injected form of `pacedSparing`, also used by the tests to inspect
+    /// responses without a second HTTPS handler hiding them from the ban cache.
+    pub def pacedSparingWith(status: Int32, told: String -> Unit \ ef1, execute: HttpRequest -> Result[IoError, HttpResponse] \ ef3, asking: Unit -> a \ ef2): a \ (ef2 - Https) + ef1 + ef3 + {IO, Clock} =
+        region rc {
+            let refused = Ref.fresh(rc, Map.empty());
+            let last = Ref.fresh(rc, 0i64);
+            run {
+                asking()
+            } with handler Https {
+                def request(req, k) = {
+                    let url = Net.HttpRequest.url(req);
+                    match Map.get(url, Ref.get(refused)) {
+                        case Some(response) => k(Ok(response))
+                        case None => {
+                            let now = Clock.now();
+                            let wait = Duration.toMillis(pace()) - (now - Ref.get(last));
+                            if (wait > 0i64) { Net.HttpLayer.sleep(wait) };
+                            Ref.put(Clock.now(), last);
+                            let HttpRequest(x) = req;
+                            let merged = Map.unionWith((reqVals, _) -> reqVals, x#headers, headers());
+                            let asked = HttpRequest({headers = merged | x});
+                            let answer = execute(asked);
+                            match answer {
+                                case Ok(response) if Net.HttpResponse.status(response) == status => {
+                                    Ref.put(Map.insert(url, response, Ref.get(refused)), refused);
+                                    told(url)
+                                }
+                                case _ => ()
+                            };
+                            k(answer)
+                        }
+                    }
+                }
+            }
+        }
+
+    def validHttps(req: HttpRequest): Result[IoError, Unit] =
+        let HttpRequest(x) = req;
+        if (String.startsWith({prefix = "https://"}, x#url))
+            Ok(())
+        else
+            Err(IoError(ErrorKind.InvalidInput, "URL must use the https scheme"))
 
     /// The asking, with every address that answers `status` left alone for as long as it
     /// runs: the first such answer is handed to `told`, and a later request to the address
