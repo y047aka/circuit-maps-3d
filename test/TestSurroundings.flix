@@ -261,6 +261,52 @@ pub mod TestSurroundings {
         }
 
     @Test
+    def testAPlanCountsMissingPlacesAndRequests(): Unit \ Assert =
+        let laid = heightInput();
+        let wanted = Surroundings.Height.places(laid);
+        let empty = Surroundings.Height.planOf(wanted, Nil, Elevation.Source.Usgs3dep);
+        Assert.assertEq(expected = List.length(wanted), empty#places);
+        Assert.assertEq(expected = List.length(wanted), empty#missing);
+        Assert.assertEq(expected = 0, empty#kept);
+        Assert.assertEq(expected = Some(1), empty#requests);
+        let full = Surroundings.Height.planOf(wanted, (keptFor(laid))#samples, Elevation.Source.Usgs3dep);
+        Assert.assertEq(expected = 0, full#missing);
+        Assert.assertEq(expected = Some(0), full#requests);
+        match Circuit.byWord("cota") {
+            case None => Assert.fail("cota is not configured")
+            case Some(circuit) =>
+                let lines = Surroundings.Height.planLines(circuit, empty);
+                let missingText = "${List.length(wanted)} missing";
+                Assert.assertTrue(List.exists(line -> String.contains({substr = missingText}, line), lines));
+                Assert.assertTrue(List.exists(line -> String.contains({substr = "estimated 1 requests"}, line), lines))
+        }
+
+    @Test
+    def testRequestLimitIsCheckedBeforeAsking(): Unit \ Assert =
+        let plan = {
+            places = 201,
+            missing = 201,
+            kept = 0,
+            source = Elevation.Source.Usgs3dep,
+            requests = Some(2)
+        };
+        let tile = {
+            places = 1,
+            missing = 1,
+            kept = 0,
+            source = Elevation.Source.PmspLidar2017,
+            requests = None
+        };
+        match Circuit.byWord("cota") {
+            case None => Assert.fail("cota is not configured")
+            case Some(circuit) =>
+                Assert.assertTrue(Result.isErr(Surroundings.Height.checkRequestLimit(circuit, plan, Some(1))));
+                Assert.assertTrue(Result.isOk(Surroundings.Height.checkRequestLimit(circuit, plan, Some(2))));
+                Assert.assertTrue(Result.isOk(Surroundings.Height.checkRequestLimit(circuit, plan, None)));
+                Assert.assertTrue(Result.isErr(Surroundings.Height.checkRequestLimit(circuit, tile, Some(100))))
+        }
+
+    @Test
     def testAnAreaUsesOneRepresentativeHeightAndARoadIsWalked(): Unit \ Assert =
         let laid = heightInput();
         let representative = Surroundings.Height.representative(List.head(laid#areas) |> Option.getWithDefault({kind = "building", ring = Nil, elevation = None}));

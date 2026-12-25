@@ -3,7 +3,7 @@
 /// a handful of OpenStreetMap nodes. The pure transformations are above; the command at
 /// the bottom asks a source and keeps the samples.
 ///
-///     nix run .#geometry -- surroundings-elevation <circuit> [--answer <overpass.json>] [--fetch] [--write]
+///     nix run .#geometry -- surroundings-elevation <circuit> [--answer <overpass.json>] [--plan] [--fetch] [--max-requests <N>] [--write]
 pub mod Surroundings.Height {
 
     use Circuit.Circuit
@@ -113,19 +113,94 @@ pub mod Surroundings.Height {
                 elevation = Some(heights)
             })
 
+    // ---------------------------------------------------------------- the plan
+
+    /// A read-only account of what a fetch would ask. `requests = None` is the
+    /// tile-dependent São Paulo source, for which no fixed estimate is honest.
+    pub type alias Plan = {
+        places   = Int32,
+        missing  = Int32,
+        kept     = Int32,
+        source   = Elevation.Source,
+        requests = Option[Int32]
+    }
+
+    /// Count the places and the missing samples without asking a service. The cache
+    /// is the same merged cache that `asking` will give to `gatheredForSource`.
+    pub def planOf(placed: List[Place], have: List[Elevation.Sample], source: Elevation.Source): Plan =
+        let heights = have |> List.map(each -> (Elevation.keyOf(each#place), each#metres)) |> List.toMap;
+        let missing = List.filter(at -> not Map.memberOf(Elevation.keyOf(at), heights), placed);
+        let total = List.length(placed);
+        let missingCount = List.length(missing);
+        {
+            places = total,
+            missing = missingCount,
+            kept = total - missingCount,
+            source = source,
+            requests = Elevation.requestEstimate(source, missingCount)
+        }
+
+    pub def planLines(circuit: Circuit, plan: Plan): List[String] =
+        let dataset = Elevation.datasetOf(plan#source);
+        let requestLine =
+            if (plan#missing == 0)
+                "0 requests"
+            else
+                match (plan#requests, Elevation.requestSize(plan#source)) {
+                    case (Some(count), Some(size)) =>
+                        let unit = if (size == 1) "place" else "places";
+                        "estimated ${count} requests (${size} ${unit} per request, before retries)"
+                    case (Some(count), None) =>
+                        "estimated ${count} requests (before retries)"
+                    case (None, _) =>
+                        "request count is tile-dependent; no fixed estimate"
+                };
+        "${circuit#word}: ${plan#places} places, ${plan#missing} missing, ${plan#kept} kept" ::
+        "${circuit#word}: ${dataset#name}" ::
+        "${circuit#word}: ${requestLine}" :: Nil
+
+    /// Refuse a fetch before its first request when its estimated request count is
+    /// over the reader's limit. The estimate deliberately excludes retries; the
+    /// option is a preflight guard, not a claim that retries cannot add requests.
+    pub def checkRequestLimit(circuit: Circuit, plan: Plan, maximum: Option[Int32]): Result[String, Unit] =
+        match (maximum, plan#requests) {
+            case (None, _) => Ok(())
+            case (Some(_), None) =>
+                Err("${circuit#word}: --max-requests cannot be used with ${Elevation.datasetOf(plan#source)#name}: its request count is tile-dependent; use --plan")
+            case (Some(limit), Some(estimated)) =>
+                if (estimated > limit)
+                    Err("${circuit#word}: estimated ${estimated} requests exceeds --max-requests ${limit}; no requests were sent (the estimate excludes retries)")
+                else
+                    Ok(())
+        }
+
+    def progressInterval(): Int32 = 1000
+
+    /// Progress goes to stderr so it does not mix with the command's final report.
+    /// The first and last counts are always shown; intermediate counts are throttled.
+    def reportProgress(circuit: Circuit, total: Int32, done: Int32, always: Bool): Unit \ IO =
+        if (always or done == total or Int32.remainder(done, progressInterval()) == 0)
+            Console.runWithIO(() -> Console.eprintln("${circuit#word}: ${done} / ${total} heights kept"))
+        else
+            ()
+
     // ---------------------------------------------------------------- the command
 
     pub type alias Request = {
-        circuit = Circuit,
-        answer  = Option[String],
-        fetch   = Bool,
-        write   = Bool
+        circuit     = Circuit,
+        answer      = Option[String],
+        plan        = Bool,
+        fetch       = Bool,
+        maxRequests = Option[Int32],
+        write       = Bool
     }
 
     enum Setting with Eq {
         case Answer(String)
         case Fetch
         case Help
+        case MaxRequests(String)
+        case Plan
         case Writing
     }
 
@@ -139,9 +214,21 @@ pub mod Surroundings.Height {
         } ::
         {
             optionIds     = Nil,
+            optionNames   = "plan" :: Nil,
+            argDescriptor = ArgDescr.NoArg(Setting.Plan),
+            explanation   = "report places, missing samples and the estimated request count\nwithout asking a service or writing files"
+        } ::
+        {
+            optionIds     = Nil,
             optionNames   = "fetch" :: Nil,
             argDescriptor = ArgDescr.NoArg(Setting.Fetch),
             explanation   = "ask the circuit's terrain source for missing surroundings heights\n(roads are walked at 10 m; this can make many requests)"
+        } ::
+        {
+            optionIds     = Nil,
+            optionNames   = "max-requests" :: Nil,
+            argDescriptor = ArgDescr.ReqArg(count -> Some(Setting.MaxRequests(count)), "N"),
+            explanation   = "refuse before fetching when the estimated request count exceeds N\n(retries are not included in the estimate)"
         } ::
         {
             optionIds     = Nil,
@@ -167,26 +254,56 @@ pub mod Surroundings.Height {
 
     def completed(scanned: Cli.Args.Scanned[Setting]): Result[ArgsError, Request] =
         let answer = Cli.Args.lastNamed(answerNamed, scanned#options);
-        match (answer, scanned#words) {
-            case (Some(path), _) if Cli.Args.isFlag(path) =>
-                Err(ArgsError.ParseErrors("--answer names no file to read" :: Nil))
-            case (_, Nil) =>
-                Err(ArgsError.ParseErrors("surroundings-elevation reads one circuit." :: Nil))
-            case (_, one :: _) =>
-                match Circuit.byWord(one) {
-                    case None => Err(ArgsError.ParseErrors(Circuit.unknown(one) :: Nil))
-                    case Some(circuit) => Ok({
-                        circuit = circuit,
-                        answer = answer,
-                        fetch = List.memberOf(Setting.Fetch, scanned#options),
-                        write = List.memberOf(Setting.Writing, scanned#options)
-                    })
+        match maxRequestsOf(scanned#options) {
+            case Err(problem) => Err(problem)
+            case Ok(maxRequests) =>
+                let plan = List.memberOf(Setting.Plan, scanned#options);
+                let fetch = List.memberOf(Setting.Fetch, scanned#options);
+                let write = List.memberOf(Setting.Writing, scanned#options);
+                if (plan and (fetch or write))
+                    Err(ArgsError.ParseErrors("--plan is read-only and cannot be combined with --fetch or --write" :: Nil))
+                else if (Option.nonEmpty(maxRequests) and not fetch)
+                    Err(ArgsError.ParseErrors("--max-requests requires --fetch" :: Nil))
+                else
+                    match (answer, scanned#words) {
+                        case (Some(path), _) if Cli.Args.isFlag(path) =>
+                            Err(ArgsError.ParseErrors("--answer names no file to read" :: Nil))
+                        case (_, Nil) =>
+                            Err(ArgsError.ParseErrors("surroundings-elevation reads one circuit." :: Nil))
+                        case (_, one :: _) =>
+                            match Circuit.byWord(one) {
+                                case None => Err(ArgsError.ParseErrors(Circuit.unknown(one) :: Nil))
+                                case Some(circuit) => Ok({
+                                    circuit = circuit,
+                                    answer = answer,
+                                    plan = plan,
+                                    fetch = fetch,
+                                    maxRequests = maxRequests,
+                                    write = write
+                                })
+                            }
+                    }
+        }
+
+    def maxRequestsOf(settings: List[Setting]): Result[ArgsError, Option[Int32]] =
+        match Cli.Args.lastNamed(maxRequestsNamed, settings) {
+            case None => Ok(None)
+            case Some(spelled) =>
+                match Int32.fromString(spelled) {
+                    case Some(count) if count > 0 => Ok(Some(count))
+                    case _ => Err(ArgsError.ParseErrors("--max-requests needs a positive integer, not '${spelled}'" :: Nil))
                 }
+        }
+
+    def maxRequestsNamed(setting: Setting): Option[String] =
+        match setting {
+            case Setting.MaxRequests(count) => Some(count)
+            case _                          => None
         }
 
     pub def usage(): String =
         Util.GetOpt.usageInfo(
-            "usage: nix run .#geometry -- surroundings-elevation <circuit> [--answer <overpass.json>] [--fetch] [--write]",
+            "usage: nix run .#geometry -- surroundings-elevation <circuit> [--answer <overpass.json>] [--plan] [--fetch] [--max-requests <N>] [--write]",
             optionDescrs()
         )
 
@@ -210,16 +327,29 @@ pub mod Surroundings.Height {
                             case None => Outcome.Failed("${circuit#word}: no elevation source is authored for this circuit")
                             case Some(source) =>
                                 let dataset = Elevation.datasetOf(source);
-                                if (asked#fetch)
-                                    match Elevation.gatheredForSource(source, places(laid), have, samples -> keep(circuit, dataset, samples)) {
-                                        case Err(problem) => Outcome.Failed("${circuit#word}: ${problem}")
-                                        case Ok(samples) =>
-                                            match keep(circuit, dataset, samples) {
+                                let wanted = places(laid);
+                                let plan = planOf(wanted, have, source);
+                                if (asked#plan)
+                                    Outcome.Done(planLines(circuit, plan))
+                                else if (asked#fetch)
+                                    match checkRequestLimit(circuit, plan, asked#maxRequests) {
+                                        case Err(problem) => Outcome.Failed(problem)
+                                        case Ok(_) =>
+                                            reportProgress(circuit, plan#places, plan#kept, true);
+                                            let keeping = samples -> {
+                                                keep(circuit, dataset, samples)
+                                                    |> Result.map(_ -> reportProgress(circuit, plan#places, List.length(samples), false))
+                                            };
+                                            match Elevation.gatheredForSource(source, wanted, have, keeping) {
                                                 case Err(problem) => Outcome.Failed("${circuit#word}: ${problem}")
-                                                case Ok(_) =>
-                                                    match finish(circuit, laid, dataset, samples, asked#write) {
-                                                        case Err(problem) => Outcome.Failed(problem)
-                                                        case Ok(line) => Outcome.Done(line :: Nil)
+                                                case Ok(samples) =>
+                                                    match keep(circuit, dataset, samples) {
+                                                        case Err(problem) => Outcome.Failed("${circuit#word}: ${problem}")
+                                                        case Ok(_) =>
+                                                            match finish(circuit, laid, dataset, samples, asked#write) {
+                                                                case Err(problem) => Outcome.Failed(problem)
+                                                                case Ok(line) => Outcome.Done(line :: Nil)
+                                                            }
                                                     }
                                             }
                                     }

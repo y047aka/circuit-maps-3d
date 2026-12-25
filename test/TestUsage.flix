@@ -133,6 +133,21 @@ pub mod TestUsage {
                 case _ => false
             }
         );
+        Assert.assertTrue(
+            match Surroundings.Height.arguments("cota" :: "--plan" :: Nil) {
+                case Cli.Args.Parsed.Asked(asked) => asked#plan and not asked#fetch and Option.isEmpty(asked#maxRequests)
+                case _ => false
+            }
+        );
+        Assert.assertTrue(
+            match Surroundings.Height.arguments("cota" :: "--fetch" :: "--max-requests" :: "50" :: Nil) {
+                case Cli.Args.Parsed.Asked(asked) => asked#fetch and asked#maxRequests == Some(50)
+                case _ => false
+            }
+        );
+        Assert.assertTrue(refusedWith(Surroundings.Height.usage(), Surroundings.Height.arguments("cota" :: "--plan" :: "--fetch" :: Nil)));
+        Assert.assertTrue(refusedWith(Surroundings.Height.usage(), Surroundings.Height.arguments("cota" :: "--max-requests" :: "50" :: Nil)));
+        Assert.assertTrue(refusedWith(Surroundings.Height.usage(), Surroundings.Height.arguments("cota" :: "--fetch" :: "--max-requests" :: "0" :: Nil)));
         Assert.assertTrue(refusedWith(Surroundings.Height.usage(), Surroundings.Height.arguments(Nil)));
         Assert.assertTrue(refusedWith(Surroundings.Height.usage(), Surroundings.Height.arguments("nowhere" :: Nil)));
         Assert.assertTrue(refusedWith(Surroundings.Height.usage(), Surroundings.Height.arguments("cota" :: "--answer" :: "--write" :: Nil)))

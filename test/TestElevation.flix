@@ -79,6 +79,17 @@ pub mod TestElevation {
     // ---------------------------------------------------------------- the other sources
 
     @Test
+    def testRequestEstimatesFollowEachProvidersBatching(): Unit \ Assert =
+        Assert.assertEq(expected = Some(200), Elevation.requestSize(Elevation.Source.Usgs3dep));
+        Assert.assertEq(expected = Some(100), Elevation.requestSize(Elevation.Source.IgnLidarHd));
+        Assert.assertEq(expected = Some(1), Elevation.requestSize(Elevation.Source.GsiDem));
+        Assert.assertEq(expected = None, Elevation.requestSize(Elevation.Source.PmspLidar2017));
+        Assert.assertEq(expected = Some(55), Elevation.requestEstimate(Elevation.Source.Usgs3dep, 10869));
+        Assert.assertEq(expected = Some(4287), Elevation.requestEstimate(Elevation.Source.GsiDem, 4287));
+        Assert.assertEq(expected = None, Elevation.requestEstimate(Elevation.Source.PmspLidar2017, 100));
+        Assert.assertEq(expected = Some(0), Elevation.requestEstimate(Elevation.Source.PmspLidar2017, 0))
+
+    @Test
     def testIgnFranceAnswersOneHeightPerPlaceInOrder(): Unit \ Assert =
         Assert.assertTrue(String.contains({substr = "?lon=-97.6422583%7C-97.64&lat=30.1335278%7C30.13&resource=ign_lidar_hd_mnt_mono_wld"}, Elevation.Geopf.urlOf(places())));
         match Elevation.Geopf.samplesOf(places(), "{\"elevations\": [52.92, 55.39]}") {

@@ -371,6 +371,32 @@ pub mod Elevation {
         case Source.PmspLidar2017    => Int32.maxValue()
     }
 
+    /// How many places one request of `source` can carry. `None` is São Paulo's
+    /// tile-based source, whose request count depends on its tiles rather than on a
+    /// fixed number of places.
+    pub def requestSize(source: Source): Option[Int32] = match source {
+        case Source.PmspLidar2017    => None
+        case Source.Usgs3dep         => Some(Elevation.ArcGis.batch())
+        case Source.LombardiaDtm5    => Some(Elevation.ArcGis.batch())
+        case Source.EmiliaRomagnaDtm => Some(Elevation.ArcGis.batch())
+        case Source.IgnLidarHd       => Some(Elevation.Geopf.batch())
+        case Source.IcgcLidar2m      => Some(1)
+        case Source.GsiDem           => Some(1)
+        case Source.WalloniaMnt      => Some(1)
+    }
+
+    /// The requests a fresh sample of `count` places needs, before retries. `None`
+    /// means that the source is tile-dependent and no honest fixed estimate exists.
+    pub def requestEstimate(source: Source, count: Int32): Option[Int32] =
+        if (count <= 0)
+            Some(0)
+        else
+            requestSize(source) |> Option.map(size -> ceilDiv(count, size))
+
+    def ceilDiv(count: Int32, size: Int32): Int32 =
+        let quotient = count / size;
+        if (Int32.remainder(count, size) == 0) quotient else quotient + 1
+
     /// Some places asked of the circuit's source. A source returns the successful part of
     /// a failed batch alongside its problem, so `gathered` can checkpoint it.
     def ask(source: Source, places: List[Place]): SampleBatch \ { IO, Net.Https.Https } =

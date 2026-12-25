@@ -6,7 +6,7 @@
 //     nix run .#geometry -- regenerate [<circuit> ...] [--write | --freeze]
 //     nix run .#geometry -- probe     <lat>,<lon> [...] [--radius <km>]
 //     nix run .#geometry -- surroundings [<circuit> ...] [--fetch] [--answer <overpass.json>] [--write]
-//     nix run .#geometry -- surroundings-elevation <circuit> [--answer <overpass.json>] [--fetch] [--write]
+//     nix run .#geometry -- surroundings-elevation <circuit> [--answer <overpass.json>] [--plan] [--fetch] [--max-requests <N>] [--write]
 //
 // Each word is a module — its readings, its asking if it asks one, and its
 // printing; this is the dispatch of a word, the usage a wrong one is answered

@@ -93,10 +93,11 @@ Commit it beside the geometry.
 Where the circuit has a terrain source, add ground heights explicitly, one circuit at a time:
 
 ```bash
+nix run .#geometry -- surroundings-elevation <word> --plan
 nix run .#geometry -- surroundings-elevation <word> --fetch --write
 ```
 
-This reads the published surroundings (or a hand-kept surroundings Overpass answer with `--answer <file>`), samples one representative place per area and walks roads at the survey's 10 m spacing, and keeps the samples in `circuits/<word>/surroundings-elevation.json`. It does not ask OpenStreetMap and does not run in the CI fence; the first fetch can make many terrain-service requests. Commit the cache and the heighted GeoJSON together. A later ordinary surroundings refresh reuses the cache when it covers the answer and refuses rather than dropping heights if it does not.
+`--plan` is read-only: it reports the places, missing samples and estimated requests without asking a service or writing files. `--max-requests <N>` can refuse a fetch before its first request when that estimate is too large (retries are excluded). Fetch progress goes to stderr. This reads the published surroundings (or a hand-kept surroundings Overpass answer with `--answer <file>`), samples one representative place per area and walks roads at the survey's 10 m spacing, and keeps the samples in `circuits/<word>/surroundings-elevation.json`. It does not ask OpenStreetMap and does not run in the CI fence; the first fetch can make many terrain-service requests. Commit the cache and the heighted GeoJSON together. A later ordinary surroundings refresh reuses the cache when it covers the answer and refuses rather than dropping heights if it does not.
 
 ## 5. The lists that name every circuit
 
