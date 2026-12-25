@@ -41,6 +41,7 @@ pub mod Elevation {
         case WalloniaMnt
         case EmiliaRomagnaDtm
         case PmspLidar2017
+        case PmspLidar2017Wide
     }
 
     /// What a source says of itself, in the kept file and, less the service, in the
@@ -56,7 +57,7 @@ pub mod Elevation {
 
     /// Every source, in no order a reader depends on.
     pub def sources(): List[Source] =
-        Source.Usgs3dep :: Source.IgnLidarHd :: Source.IcgcLidar50cm :: Source.LombardiaDtm5 :: Source.GsiDem :: Source.GsiTiles :: Source.WalloniaMnt :: Source.EmiliaRomagnaDtm :: Source.PmspLidar2017 :: Nil
+        Source.Usgs3dep :: Source.IgnLidarHd :: Source.IcgcLidar50cm :: Source.LombardiaDtm5 :: Source.GsiDem :: Source.GsiTiles :: Source.WalloniaMnt :: Source.EmiliaRomagnaDtm :: Source.PmspLidar2017 :: Source.PmspLidar2017Wide :: Nil
 
     /// The source a kept dataset was sampled from, known by its service.
     pub def sourceOf(dataset: Dataset): Option[Source] =
@@ -129,8 +130,9 @@ pub mod Elevation {
             license     = "unconfirmed",
             attribution = None,
             datum       = "unstated",
-            service     = "https://laz-m3dc-pmsp.s3.sa-east-1.amazonaws.com"
+            service     = Elevation.Pmsp.service()
         }
+        case Source.PmspLidar2017Wide => {service = Elevation.Pmsp.wideService() | datasetOf(Source.PmspLidar2017)}
     }
 
     /// How far, in metres, a source's heights are smoothed along a line before it is
@@ -336,7 +338,7 @@ pub mod Elevation {
             |> Result.map(all -> List.filterMap(at -> Map.get(keyOf(at), all), places))
 
     /// São Paulo calculates many places from one set of tiles. Its source can therefore
-    /// checkpoint after each place, while this IO-specific loop keeps the ordinary
+    /// checkpoint before each further tile, while this IO-specific loop keeps the ordinary
     /// `gathered` callback usable by pure callers and tests.
     def gatheredIo(places: List[Place], have: List[Sample], step: Int32, sample: (List[Place], List[Sample] -> Result[String, Unit] \ IO) -> SampleBatch \ {IO, Net.Https.Https}, keep: List[Sample] -> Result[String, Unit] \ IO): Result[String, List[Sample]] \ {IO, Net.Https.Https} =
         let held = samples -> samples |> List.map(each -> (keyOf(each#place), each)) |> List.toMap;
@@ -373,7 +375,7 @@ pub mod Elevation {
     /// The places asked for between two keepings: a request's worth of a source that takes
     /// many at once, a minute's of one that takes one, and all of São Paulo's and of GSI's
     /// tiles, which are read through once however many places stand on them. São Paulo also checkpoints
-    /// inside that single step, after each place.
+    /// inside that single step, before each further tile.
     def stepOf(source: Source): Int32 = match source {
         case Source.Usgs3dep         => Elevation.ArcGis.batch()
         case Source.LombardiaDtm5    => Elevation.ArcGis.batch()
@@ -384,6 +386,7 @@ pub mod Elevation {
         case Source.GsiTiles         => Int32.maxValue()
         case Source.WalloniaMnt      => Elevation.Wallonie.batch()
         case Source.PmspLidar2017    => Int32.maxValue()
+        case Source.PmspLidar2017Wide => Int32.maxValue()
     }
 
     /// How many places one request of `source` can carry. `None` is a source read by the
@@ -391,6 +394,7 @@ pub mod Elevation {
     /// rather than on how many there are.
     pub def requestSize(source: Source): Option[Int32] = match source {
         case Source.PmspLidar2017    => None
+        case Source.PmspLidar2017Wide => None
         case Source.GsiTiles         => None
         case Source.Usgs3dep         => Some(Elevation.ArcGis.batch())
         case Source.LombardiaDtm5    => Some(Elevation.ArcGis.batch())
@@ -432,7 +436,8 @@ pub mod Elevation {
             case Source.GsiTiles         => Elevation.GsiTiles.samplePartial(places)
             case Source.WalloniaMnt      => Elevation.Wallonie.samplePartial(places)
             case Source.EmiliaRomagnaDtm => Elevation.ArcGis.samplePartial(datasetOf(source)#service, "RER DTM 2022", places)
-            case Source.PmspLidar2017    => Elevation.Pmsp.samplePartial(places)
+            case Source.PmspLidar2017    => Elevation.Pmsp.samplePartial(Elevation.Pmsp.radii(), places)
+            case Source.PmspLidar2017Wide => Elevation.Pmsp.samplePartial(Elevation.Pmsp.wideRadii(), places)
         }
 
     /// How many times a request is asked before the run gives up: a source answers 504
@@ -582,7 +587,9 @@ pub mod Elevation {
     pub def gatheredForSource(source: Source, places: List[Place], have: List[Sample], keep: List[Sample] -> Result[String, Unit] \ IO): Result[String, List[Sample]] \ {IO, Clock} =
         Service.paced(() -> match source {
             case Source.PmspLidar2017 =>
-                gatheredIo(places, have, stepOf(source), (some, checkpoint) -> Elevation.Pmsp.samplePartialWith(some, checkpoint), keep)
+                gatheredIo(places, have, stepOf(source), (some, checkpoint) -> Elevation.Pmsp.samplePartialWith(Elevation.Pmsp.radii(), some, checkpoint), keep)
+            case Source.PmspLidar2017Wide =>
+                gatheredIo(places, have, stepOf(source), (some, checkpoint) -> Elevation.Pmsp.samplePartialWith(Elevation.Pmsp.wideRadii(), some, checkpoint), keep)
             case _ =>
                 gathered(places, have, stepOf(source), some -> ask(source, some), keep)
         })

@@ -178,8 +178,9 @@ Surroundings have a separate cache, `circuits/<word>/surroundings-elevation.json
 
 **São Paulo's source is a point cloud no service answers a place of**, so `--fetch` finds the few of the city's 5,544 LiDAR tiles the lap stands on by the extents in the tiles' headers, then streams those through `laszip4j` (LGPL-2.1) and keeps only the ground returns near a place; no tile is written to disk.
 The headers are kept in `circuits/sao_paulo/lidar-tiles.json`, each with the ETag the bucket lists its tile under. A run asks for the listing (six requests) and reads only the headers of tiles that are new or whose ETag has changed. Reading them all, at three seconds each, takes over four hours; it is kept every twenty headers, so a run that stops goes on from there. The tiles are streamed at the same pace.
-The places are found on the tiles' SIRGAS 2000 / UTM 23S grid by `proj4j` (Apache 2.0); those two are the project's only Maven dependencies. Each calculated place is checkpointed as it goes, so a later tile or place failure does not discard the earlier heights.
+The places are found on the tiles' SIRGAS 2000 / UTM 23S grid by `proj4j` (Apache 2.0); those two are the project's only Maven dependencies. The heights calculated so far are checkpointed before each further tile is read, so a later tile or place failure does not discard them.
 A height there is the median of the ground returns within 1 m of the place, or 1.5 m under a bridge, so it is read here rather than taken off a model; `resolution_m` says which radius.
+Most of the surroundings' places are buildings, and no ground returns from under a roof, so the surroundings look further where 1.5 m holds none: 3, 5, 10, then 25 m (`Elevation.Pmsp.wideRadii`). The further the radius, the less the height is that of the place itself on a slope.
 
 **The samples are keyed by the degrees they were asked at.** An answer re-fetched with any node moved leaves that place unsampled, and the survey and the fence refuse the circuit until `elevation <word> --fetch` samples it again; re-fetching an answer and re-sampling it are one change.
 

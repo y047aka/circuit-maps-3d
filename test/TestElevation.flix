@@ -291,7 +291,7 @@ pub mod TestElevation {
         let at = {lon = -46.7001274, lat = -23.7032239};
         let grid = Geodesy.Utm.gridOf(23, true, at);
         let near = (east, north, up) -> {east = grid#east + east, north = grid#north + north, up = up};
-        let read = returns -> Elevation.Pmsp.heightAt(Elevation.Pmsp.cellsOf(returns), at, grid);
+        let read = returns -> Elevation.Pmsp.heightAt(Elevation.Pmsp.radii(), Elevation.Pmsp.cellsOf(returns), at, grid);
         // The return 1.2 m off is left out while any stands within 1 m.
         match read(near(0.5, 0.0, 780.0) :: near(0.0, -0.9, 781.0) :: near(0.3, 0.3, 783.5) :: near(0.0, 1.2, 700.0) :: Nil) {
             case Err(problem) => Assert.assertTrueWithMsg(false, problem)
@@ -301,7 +301,15 @@ pub mod TestElevation {
             case Err(problem) => Assert.assertTrueWithMsg(false, problem)
             case Ok(sample)   => Assert.assertTrue(sample#metres == 760.5 and sample#resolution == 1.5)
         };
-        Assert.assertTrue(refused("holds no ground return within 1.5 m of [-46.7001274,-23.7032239]", read(near(1.6, 0.0, 760.0) :: Nil)))
+        Assert.assertTrue(refused("holds no ground return within 1.5 m of [-46.7001274,-23.7032239]", read(near(1.6, 0.0, 760.0) :: Nil)));
+        // The surroundings are read further out, off the nearest circle holding any, and no
+        // otherwise than the lap where the lap's own circles hold one.
+        let wide = returns -> Elevation.Pmsp.heightAt(Elevation.Pmsp.wideRadii(), Elevation.Pmsp.cellsOf(returns), at, grid)
+            |> Result.map(sample -> (sample#metres, sample#resolution));
+        Assert.assertTrue(wide(near(0.5, 0.0, 780.0) :: near(2.0, 0.0, 700.0) :: Nil) == Ok((780.0, 1.0)));
+        Assert.assertTrue(wide(near(-17.0, 17.0, 760.0) :: near(6.9, -6.9, 755.0) :: near(9.9, 0.0, 757.0) :: Nil) == Ok((756.0, 10.0)));
+        Assert.assertTrue(wide(near(-17.0, 17.0, 760.0) :: Nil) == Ok((760.0, 25.0)));
+        Assert.assertTrue(refused("within 25 m of", wide(near(0.0, 25.1, 760.0) :: Nil)))
 
     def pmspTile(name: String, grid: Geodesy.Utm.Grid): Elevation.Pmsp.Tile =
         {
@@ -393,6 +401,7 @@ pub mod TestElevation {
             let kept: Ref[List[Float64], rc] = Ref.fresh(rc, Nil);
             let count: Ref[Int32, rc] = Ref.fresh(rc, 0);
             let outcome = Elevation.Pmsp.samplePlacesWithReader(
+                Elevation.Pmsp.radii(),
                 (at1, grid1) :: (at2, grid2) :: (at3, grid3) :: Nil,
                 tile1 :: tile2 :: tile3 :: Nil,
                 readTile,

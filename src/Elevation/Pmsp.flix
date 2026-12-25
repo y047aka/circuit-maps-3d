@@ -15,6 +15,11 @@
 /// A place's height is the median of the ground returns within 1 m of it, or within 1.5 m
 /// where none stands that near: under a bridge the ground holds no return. The sample's
 /// resolution is the radius it was read within.
+///
+/// A place of the surroundings is mostly a building, and no ground returns from under a
+/// roof: three quarters of Interlagos' buildings have none within 1.5 m. Those are read
+/// within wider circles, up to 25 m (`wideRadii`), which is a source of its own
+/// (`Elevation.Source.PmspLidar2017Wide`) so that a lap is never read that loosely.
 pub mod Elevation.Pmsp {
 
     import com.github.mreutegg.laszip4j.LASReader
@@ -34,9 +39,16 @@ pub mod Elevation.Pmsp {
 
     def who(): String = "PMSP LiDAR 2017"
 
-    def radii(): List[Float64] = 1.0 :: 1.5 :: Nil
+    /// The kept files' name for the wider reading, which the one bucket would not tell apart.
+    pub def wideService(): String = "${service()}#ground-within-25m"
 
-    def reach(): Float64 = 1.5
+    /// How far from a place its ground returns are looked for, nearest first.
+    pub def radii(): List[Float64] = 1.0 :: 1.5 :: Nil
+
+    pub def wideRadii(): List[Float64] = List.append(radii(), 3.0 :: 5.0 :: 10.0 :: 25.0 :: Nil)
+
+    def reachOf(radii: List[Float64]): Float64 =
+        List.foldLeft(Float64.max, 0.0, radii)
 
     def ground(): Int16 = 2i16
 
@@ -72,23 +84,23 @@ pub mod Elevation.Pmsp {
     }
 
     pub def sample(places: List[Place]): Result[String, List[Elevation.Sample]] \ { IO, Https } =
-        let answer = samplePartial(places);
+        let answer = samplePartial(radii(), places);
         match answer#problem {
             case None    => Ok(answer#samples)
             case Some(p) => Err(p)
         }
 
-    /// Read tiles once in this run, but calculate and return places one at a time. If a
-    /// later tile or place fails, earlier heights are returned beside the problem so the
-    /// caller can checkpoint them. Tiles already read are reused for later places.
-    pub def samplePartial(places: List[Place]): Elevation.SampleBatch \ { IO, Https } =
-        samplePartialWith(places, _ -> Ok(()))
+    pub def samplePartial(within: List[Float64], places: List[Place]): Elevation.SampleBatch \ { IO, Https } =
+        samplePartialWith(within, places, _ -> Ok(()))
 
-    /// The same with a checkpoint after each place's height is calculated. This keeps a
-    /// long tile read resumable.
-    pub def samplePartialWith(places: List[Place], checkpoint: List[Elevation.Sample] -> Result[String, Unit] \ ef): Elevation.SampleBatch \ { IO, Https, ef } =
+    /// Read each tile once in this run, and every place off them within the nearest of the
+    /// `radii` that holds a ground return. If a later tile or place fails, earlier heights
+    /// are returned beside the problem; they are handed to `checkpoint` before each further
+    /// tile is read, a tile being what a run that stops would lose.
+    pub def samplePartialWith(radii: List[Float64], places: List[Place], checkpoint: List[Elevation.Sample] -> Result[String, Unit] \ ef): Elevation.SampleBatch \ { IO, Https, ef } =
         let grids = List.map(Geodesy.Utm.gridOf(23, true), places);
-        let cells = List.foldLeft((kept, at) -> List.foldLeft((acc, cell) -> Set.insert(cell, acc), kept, around(at)), Set.empty(), grids);
+        let reach = reachOf(radii);
+        let cells = List.foldLeft((kept, at) -> List.foldLeft((acc, cell) -> Set.insert(cell, acc), kept, around(reach, 1, at)), Set.empty(), grids);
         let setup = forM(
             have   <- keptIndex();
             listed <- listing(None, Nil);
@@ -97,59 +109,46 @@ pub mod Elevation.Pmsp {
         match setup {
             case Err(problem) => Elevation.sampleFailure(problem, Nil)
             case Ok(tiles) =>
-                let wanted = List.filter(tile -> List.exists(within(tile), grids), tiles);
+                let wanted = List.filter(tile -> List.exists(within(reach, tile), grids), tiles);
                 // A tile is streamed past the handler that paces every other request, so
                 // the pace is kept here, before each.
                 let readTile = tile -> {
                     Net.HttpLayer.sleep(Time.Duration.toMillis(Service.pace()));
-                    Service.streamed(urlOf(tile#name), who(), groundNear(tile, cells))
+                    Service.streamed(urlOf(tile#name), who(), groundNear(tile, reach, cells))
                 };
-                samplePlaces(List.zip(places, grids), wanted, Nil, Nil, readTile, checkpoint)
-        }
-
-    def ensureTiles(toRead: List[Tile], cache: List[(String, List[Return])], readTile: Tile -> Result[String, List[Return]] \ ef): Result[String, List[(String, List[Return])]] \ ef =
-        match toRead {
-            case Nil => Ok(cache)
-            case tile :: more =>
-                match List.find(pair -> fst(pair) == tile#name, cache) {
-                    case Some(_) => ensureTiles(more, cache, readTile)
-                    case None =>
-                        match readTile(tile) {
-                            case Err(problem) => Err(problem)
-                            case Ok(returns)  => ensureTiles(more, (tile#name, returns) :: cache, readTile)
-                        }
-                }
+                samplePlacesWithReader(radii, List.zip(places, grids), wanted, readTile, checkpoint)
         }
 
     /// Calculate places with a caller-supplied tile reader. Keeping the reader separate
     /// from the bucket setup lets a caller supply tiles already read, or a mock that
     /// fails on a later tile, without changing the checkpointing path.
-    pub def samplePlacesWithReader(pairs: List[(Place, Grid)], wanted: List[Tile], readTile: Tile -> Result[String, List[Return]] \ ef1, checkpoint: List[Elevation.Sample] -> Result[String, Unit] \ ef2): Elevation.SampleBatch \ ef1 + ef2 =
-        samplePlaces(pairs, wanted, Nil, Nil, readTile, checkpoint)
-
-    def samplePlaces(pairs: List[(Place, Grid)], wanted: List[Tile], cache: List[(String, List[Return])], kept: List[Elevation.Sample], readTile: Tile -> Result[String, List[Return]] \ ef1, checkpoint: List[Elevation.Sample] -> Result[String, Unit] \ ef2): Elevation.SampleBatch \ ef1 + ef2 =
-        match pairs {
+    pub def samplePlacesWithReader(radii: List[Float64], pairs: List[(Place, Grid)], wanted: List[Tile], readTile: Tile -> Result[String, List[Return]] \ ef1, checkpoint: List[Elevation.Sample] -> Result[String, Unit] \ ef2): Elevation.SampleBatch \ ef1 + ef2 =
+        def ensured(toRead, ground, kept) = match toRead {
+            case Nil => Ok(ground)
+            case tile :: more =>
+                if (Set.memberOf(tile#name, ground#read)) ensured(more, ground, kept)
+                else {
+                    let saved = if (List.isEmpty(kept)) Ok(()) else checkpoint(List.reverse(kept));
+                    match saved |> Result.flatMap(_ -> readTile(tile)) {
+                        case Err(problem) => Err(problem)
+                        case Ok(returns)  => ensured(more, {read = Set.insert(tile#name, ground#read), byCell = sorted(returns, ground#byCell)}, kept)
+                    }
+                }
+        };
+        def go(rest, ground, kept) = match rest {
             case Nil => Elevation.sampleBatch(List.reverse(kept))
-            case pair :: more =>
-                let at = fst(pair);
-                let grid = snd(pair);
-                let needed = List.filter(tile -> within(tile, grid), wanted);
-                match ensureTiles(needed, cache, readTile) {
+            case (at, grid) :: more =>
+                let needed = List.filter(tile -> within(reachOf(radii), tile, grid), wanted);
+                match ensured(needed, ground, kept) {
                     case Err(problem) => Elevation.sampleFailure(problem, List.reverse(kept))
-                    case Ok(nextCache) =>
-                        let returns = nextCache |> List.map(snd) |> List.flatten;
-                        let byCell = cellsOf(returns);
-                        match heightAt(byCell, at, grid) {
+                    case Ok(now) =>
+                        match heightAt(radii, now#byCell, at, grid) {
                             case Err(problem) => Elevation.sampleFailure(problem, List.reverse(kept))
-                            case Ok(sample) =>
-                                let now = sample :: kept;
-                                match checkpoint(List.reverse(now)) {
-                                    case Err(problem) => Elevation.sampleFailure(problem, List.reverse(now))
-                                    case Ok(_)        => samplePlaces(more, wanted, nextCache, now, readTile, checkpoint)
-                                }
+                            case Ok(sample)   => go(more, now, sample :: kept)
                         }
                 }
-        }
+        };
+        go(pairs, {read = Set.empty(), byCell = Map.empty()}, Nil)
 
     def urlOf(name: String): String = "${service()}/${name}"
 
@@ -338,26 +337,31 @@ pub mod Elevation.Pmsp {
         );
         JDouble.longBitsToDouble(bits)
 
-    def within(tile: Tile, at: Grid): Bool =
-        at#east >= tile#west - reach() and at#east <= tile#east + reach() and
-        at#north >= tile#south - reach() and at#north <= tile#north + reach()
+    def within(reach: Float64, tile: Tile, at: Grid): Bool =
+        at#east >= tile#west - reach and at#east <= tile#east + reach and
+        at#north >= tile#south - reach and at#north <= tile#north + reach
 
     // ---------------------------------------------------------------- the points
 
-    /// A cell of the grid the returns are sorted into, as wide as the farthest a return
-    /// is read from a place: every return within reach of a place stands in the place's
-    /// own cell or one beside it.
-    def cellOf(east: Float64, north: Float64): Int64 =
-        let column = Float64.tryToInt64(Float64.floor(east / reach())) |> Option.getWithDefault(0i64);
-        let row = Float64.tryToInt64(Float64.floor(north / reach())) |> Option.getWithDefault(0i64);
+    /// The width of the cells the returns are sorted into, in metres.
+    def cell(): Float64 = 1.5
+
+    /// A cell of a grid `width` metres wide.
+    def cellOf(width: Float64, east: Float64, north: Float64): Int64 =
+        let column = Float64.tryToInt64(Float64.floor(east / width)) |> Option.getWithDefault(0i64);
+        let row = Float64.tryToInt64(Float64.floor(north / width)) |> Option.getWithDefault(0i64);
         column * 100000000i64 + row
 
-    def around(at: Grid): List[Int64] =
-        let centre = cellOf(at#east, at#north);
-        List.flatMap(column -> List.map(row -> centre + column * 100000000i64 + row, -1i64 :: 0i64 :: 1i64 :: Nil), -1i64 :: 0i64 :: 1i64 :: Nil)
+    /// The cell a place stands in and the `rings` round it: every return within
+    /// `rings * width` metres of the place stands in one of them.
+    def around(width: Float64, rings: Int32, at: Grid): List[Int64] =
+        let centre = cellOf(width, at#east, at#north);
+        let steps = List.range(-rings, rings + 1) |> List.map(Int32.toInt64);
+        List.flatMap(column -> List.map(row -> centre + column * 100000000i64 + row, steps), steps)
 
-    /// The ground returns of one tile that stand in a cell some place is read from.
-    def groundNear(tile: Tile, cells: Set[Int64], stream: InputStream): Result[String, List[Return]] \ IO =
+    /// The ground returns of one tile that stand in a cell, `reach` metres wide, some place
+    /// is read from.
+    def groundNear(tile: Tile, reach: Float64, cells: Set[Int64], stream: InputStream): Result[String, List[Return]] \ IO =
         let (xScale, yScale, zScale) = tile#scale;
         let (xOffset, yOffset, zOffset) = tile#offset;
         let walk = LASReader.getPoints(stream).iterator();
@@ -371,7 +375,7 @@ pub mod Elevation.Pmsp {
                 else {
                     let east = Int32.toFloat64(point.getX()) * xScale + xOffset;
                     let north = Int32.toFloat64(point.getY()) * yScale + yOffset;
-                    if (Set.memberOf(cellOf(east, north), cells))
+                    if (Set.memberOf(cellOf(reach, east, north), cells))
                         next({east = east, north = north, up = Int32.toFloat64(point.getZ()) * zScale + zOffset} :: kept)
                     else
                         next(kept)
@@ -380,21 +384,26 @@ pub mod Elevation.Pmsp {
         Ok(next(Nil))
 
     pub def cellsOf(returns: List[Return]): Map[Int64, List[Return]] =
-        List.foldLeft((acc, one) -> Map.insertWith((more, have) -> List.append(more, have), cellOf(one#east, one#north), one :: Nil, acc), Map.empty(), returns)
+        sorted(returns, Map.empty())
+
+    /// More returns sorted in among those already sorted.
+    def sorted(returns: List[Return], byCell: Map[Int64, List[Return]]): Map[Int64, List[Return]] =
+        List.foldLeft((acc, one) -> Map.insertWith((more, have) -> List.append(more, have), cellOf(cell(), one#east, one#north), one :: Nil, acc), byCell, returns)
 
     // ---------------------------------------------------------------- a place's height
 
     /// The median of the ground returns within the nearest radius any stands within.
-    pub def heightAt(byCell: Map[Int64, List[Return]], at: Place, grid: Grid): Result[String, Elevation.Sample] =
-        let near = around(grid) |> List.flatMap(cell -> Map.getWithDefault(cell, Nil, byCell));
-        let read = radii() |> List.findMap(radius -> {
+    pub def heightAt(radii: List[Float64], byCell: Map[Int64, List[Return]], at: Place, grid: Grid): Result[String, Elevation.Sample] =
+        let read = radii |> List.findMap(radius -> {
+            let rings = Float64.truncateToInt32(Float64.ceil(radius / cell()));
+            let near = around(cell(), rings, grid) |> List.flatMap(each -> Map.getWithDefault(each, Nil, byCell));
             let inside = List.filter(one -> square(one#east - grid#east) + square(one#north - grid#north) <= square(radius), near);
             if (List.isEmpty(inside)) None
             else Some({place = at, metres = millimetres(median(List.map(one -> one#up, inside))), resolution = radius})
         });
         match read {
             case Some(sample) => Ok(sample)
-            case None         => Err("${who()} holds no ground return within ${Geometry.Write.number(reach())} m of ${Geometry.Write.coordinate(at#lon, at#lat)}")
+            case None         => Err("${who()} holds no ground return within ${Geometry.Write.number(reachOf(radii))} m of ${Geometry.Write.coordinate(at#lon, at#lat)}")
         }
 
     def square(x: Float64): Float64 = x * x

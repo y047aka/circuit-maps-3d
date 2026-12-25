@@ -299,7 +299,8 @@ pub mod Circuit {
     ///
     /// Its heights are the ground returns of the city's 2017 LiDAR survey, read off the
     /// tiles themselves (`Elevation.Pmsp`); a model of surfaces such as Copernicus GLO-30
-    /// reads grandstands and trees into the lap.
+    /// reads grandstands and trees into the lap. The surroundings' are read off the same
+    /// tiles, further out where a roof hides the ground (`Elevation.Pmsp.wideRadii`).
     def saoPaulo(): Circuit = {
         relation = Some(6781071i64),
         box      = None,
@@ -310,7 +311,7 @@ pub mod Circuit {
         timedFrom = "finish",
         timingLine = Some({place = {lon = -46.7001274, lat = -23.7032239}, within = Some(10.0)}),
         elevation = Some(Elevation.Source.PmspLidar2017),
-        surroundingsElevation = None,
+        surroundingsElevation = Some(Elevation.Source.PmspLidar2017Wide),
         file   = "geometry/sao_paulo.geojson",
         survey = "The Autódromo José Carlos Pace"
     }
