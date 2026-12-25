@@ -29,6 +29,7 @@ pub mod TestUsage {
         Assert.assertTrue(saysHelp(Regenerate.usage()));
         Assert.assertTrue(saysHelp(Probe.usage()));
         Assert.assertTrue(saysHelp(Elevation.usage()));
+        Assert.assertTrue(saysHelp(Elevation.Check.usage()));
         Assert.assertTrue(saysHelp(Surroundings.usage()));
         Assert.assertTrue(saysHelp(Surroundings.Height.usage()))
 
@@ -52,6 +53,7 @@ pub mod TestUsage {
                     Probe.usage() ::
                     Regenerate.usage() ::
                     Elevation.usage() ::
+                    Elevation.Check.usage() ::
                     Surroundings.usage() ::
                     Surroundings.Height.usage() ::
                     Nil
@@ -69,6 +71,7 @@ pub mod TestUsage {
         Assert.assertTrue(saysUsage(Probe.arguments("--help" :: Nil)));
         Assert.assertTrue(saysUsage(Regenerate.arguments("--help" :: Nil)));
         Assert.assertTrue(saysUsage(Elevation.arguments("--help" :: Nil)));
+        Assert.assertTrue(saysUsage(Elevation.Check.arguments("--help" :: Nil)));
         Assert.assertTrue(saysUsage(Surroundings.arguments("--help" :: Nil)));
         Assert.assertTrue(saysUsage(Surroundings.Height.arguments("--help" :: Nil)))
 

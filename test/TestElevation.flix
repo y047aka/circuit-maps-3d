@@ -86,7 +86,7 @@ pub mod TestElevation {
     @Test
     def testRequestEstimatesFollowEachProvidersBatching(): Unit \ Assert =
         Assert.assertEq(expected = Some(200), Elevation.requestSize(Elevation.Source.Usgs3dep));
-        Assert.assertEq(expected = Some(100), Elevation.requestSize(Elevation.Source.IgnLidarHd));
+        Assert.assertEq(expected = Some(25), Elevation.requestSize(Elevation.Source.IgnLidarHd));
         Assert.assertEq(expected = Some(1), Elevation.requestSize(Elevation.Source.GsiDem));
         Assert.assertEq(expected = None, Elevation.requestSize(Elevation.Source.PmspLidar2017));
         Assert.assertEq(expected = Some(55), Elevation.requestEstimate(Elevation.Source.Usgs3dep, 10869));
@@ -498,6 +498,39 @@ pub mod TestElevation {
     def testAMalformedKeptFileIsNotAnEmptyDataset(): Unit \ Assert =
         let dataset = Elevation.datasetOf(Elevation.Source.Usgs3dep);
         Assert.assertTrue(refused("no JSON", Elevation.keptFromText(dataset, "not json")))
+
+    def heightAtLon(lon: Float64, metres: Float64): Elevation.Sample =
+        {place = {lon = lon, lat = 47.95}, metres = metres, resolution = 0.5}
+
+    /// Past thirty places IGN reads its model coarser, and a height kept of such a request
+    /// is not the one its place is answered with again.
+    @Test
+    def testIgnIsAskedNoMorePlacesThanItReadsOneByOne(): Unit \ Assert =
+        Assert.assertTrue(Elevation.Geopf.batch() <= 30)
+
+    @Test
+    def testALapHeightIsReusedOnlyAtThePlaceItWasAskedAt(): Unit \ Assert =
+        let lap = heightAtLon(0.21, 50.0) :: heightAtLon(0.2200004, 60.0) :: heightAtLon(0.23, 70.0) :: Nil;
+        let merged = Surroundings.Height.mergeSamples(heightAtLon(0.23, 71.0) :: Nil, lap);
+        Assert.assertEq(expected = 71.0 :: 50.0 :: Nil, List.map(each -> each#metres, merged))
+
+    @Test
+    def testTheCheckHoldsAHeightToItsLastFigure(): Unit \ Assert =
+        let kept = heightAtLon(0.21, 50.0) :: heightAtLon(0.22, 60.0) :: heightAtLon(0.23, 70.0) :: Nil;
+        Assert.assertTrue(Result.isOk(Elevation.Check.verdict("x", kept, kept)));
+        let now = heightAtLon(0.21, 50.0) :: heightAtLon(0.22, 60.01) :: heightAtLon(0.23, 69.5) :: Nil;
+        Assert.assertTrue(refused("2 of 3", Elevation.Check.verdict("x", kept, now)));
+        Assert.assertTrue(refused("[0.23,47.95]: 70.0 m kept, 69.5 m now", Elevation.Check.verdict("x", kept, now)))
+
+    @Test
+    def testTheCheckAsksOneInEveryN(): Unit \ Assert =
+        let kept = List.map(at -> heightAtLon(Int32.toFloat64(at), 1.0), List.range(0, 7));
+        Assert.assertEq(expected = 0.0 :: 3.0 :: 6.0 :: Nil, List.map(each -> each#place#lon, Elevation.Check.thinned(3, kept)));
+        Assert.assertEq(expected = 7, List.length(Elevation.Check.thinned(1, kept)));
+        Assert.assertTrue(match Elevation.Check.arguments("spa" :: "--every" :: "0" :: Nil) {
+            case Cli.Args.Parsed.Refused(_) => true
+            case _                          => false
+        })
 
     def spelled(at: Place): String = Geometry.Write.coordinate(at#lon, at#lat)
 

@@ -3,6 +3,7 @@
 //     nix run .#geometry -- survey    <circuit> [--answer <overpass.json>] [--fetch] [--write]
 //     nix run .#geometry -- diff      <a.geojson> <b.geojson> [--every <m>] [--svg <out.svg>]
 //     nix run .#geometry -- elevation <circuit> [--fetch]
+//     nix run .#geometry -- elevation-check <circuit> [--every <N>]
 //     nix run .#geometry -- regenerate [<circuit> ...] [--write | --freeze]
 //     nix run .#geometry -- probe     <lat>,<lon> [...] [--radius <km>]
 //     nix run .#geometry -- surroundings [<circuit> ...] [--fetch] [--answer <overpass.json>] [--write]
@@ -28,6 +29,8 @@ def main(): Unit \ { Env, IO, Clock, Exit, Console } =
             Exit.exit(Diff.exitCode(rest))
         case "elevation" :: rest =>
             Exit.exit(Elevation.exitCode(rest))
+        case "elevation-check" :: rest =>
+            Exit.exit(Elevation.Check.exitCode(rest))
         case "probe" :: rest =>
             Exit.exit(Probe.exitCode(rest))
         case "regenerate" :: rest =>
@@ -46,4 +49,4 @@ def main(): Unit \ { Env, IO, Clock, Exit, Console } =
 
 /// Each command's own usage: the flake app a reader types, beside the arguments it takes.
 def usage(): String =
-    Diff.usage() + "\n${Elevation.usage()}" + "\n${Probe.usage()}" + "\n${Regenerate.usage()}" + "\n${Surroundings.usage()}" + "\n${Surroundings.Height.usage()}" + "\n${Survey.usage()}"
+    Diff.usage() + "\n${Elevation.usage()}" + "\n${Elevation.Check.usage()}" + "\n${Probe.usage()}" + "\n${Regenerate.usage()}" + "\n${Surroundings.usage()}" + "\n${Surroundings.Height.usage()}" + "\n${Survey.usage()}"

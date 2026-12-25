@@ -394,8 +394,8 @@ pub mod Surroundings.Height {
             |> Result.mapErr(problem -> "${problem}")
             |> Result.flatMap(text -> Surroundings.File.read(at, text))
 
-    /// Read the separate surroundings cache, then reuse the lap's samples at the same
-    /// published precision. A malformed file is refused, rather than being mistaken for
+    /// Read the separate surroundings cache, then reuse the lap's samples asked at
+    /// the same places. A malformed file is refused, rather than being mistaken for
     /// an empty cache and causing a full fetch.
     def readCache(circuit: Circuit): Result[String, List[Elevation.Sample]] \ IO =
         match Circuit.surroundingsSource(circuit) {
@@ -427,25 +427,22 @@ pub mod Surroundings.Height {
         })
 
     /// Surrounding samples win a key collision; course samples fill places the surrounding
-    /// cache does not have. Both are normalized to the surroundings' six decimals so a
-    /// shared place is not asked for twice.
-    def mergeSamples(primary: List[Elevation.Sample], secondary: List[Elevation.Sample]): List[Elevation.Sample] =
+    /// cache does not have, so a shared place is not asked for twice. A course sample asked
+    /// at more than the surroundings' six decimals is left out: its height is of a place
+    /// beside the rounded one, and asking there would not answer it again.
+    pub def mergeSamples(primary: List[Elevation.Sample], secondary: List[Elevation.Sample]): List[Elevation.Sample] =
         def walk(rest: List[Elevation.Sample], seen: Set[String], kept: List[Elevation.Sample]): List[Elevation.Sample] =
             match rest {
                 case Nil => List.reverse(kept)
                 case sample :: more =>
-                    let at = {
-                        place = Surroundings.Lay.roundPlace(sample#place),
-                        metres = sample#metres,
-                        resolution = sample#resolution
-                    };
-                    let key = Elevation.keyOf(at#place);
+                    let key = Elevation.keyOf(sample#place);
                     if (Set.memberOf(key, seen))
                         walk(more, seen, kept)
                     else
-                        walk(more, Set.insert(key, seen), at :: kept)
+                        walk(more, Set.insert(key, seen), sample :: kept)
             };
-        walk(List.append(primary, secondary), Set.empty(), Nil)
+        let askedThere = sample -> Elevation.keyOf(Surroundings.Lay.roundPlace(sample#place)) == Elevation.keyOf(sample#place);
+        walk(List.append(primary, List.filter(askedThere, secondary)), Set.empty(), Nil)
 
     def keep(circuit: Circuit, dataset: Elevation.Dataset, samples: List[Elevation.Sample]): Result[String, Unit] \ IO =
         Cli.Errors.writeFileAtomic(Circuit.keptSurroundingsElevation(circuit), Elevation.written(dataset, samples))

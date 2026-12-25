@@ -21,11 +21,13 @@ pub mod Elevation.Geopf {
     /// The model's resolution, which the service does not answer with.
     pub def resolution(): Float64 = 0.5
 
-    /// Places per request; their degrees travel in the URL. The service takes 5,000, but it
-    /// reads the model more coarsely the wider the places of one request stand: a hundred
-    /// places strung along a road come back as each does alone, and a hundred scattered
-    /// over Le Mans's box up to 4 m off it. A larger batch is a worse height.
-    pub def batch(): Int32 = 100
+    /// Places per request; their degrees travel in the URL. The service takes 5,000, but
+    /// past some thirty it reads the model more coarsely, by how far apart the places of
+    /// the request stand: scattered over Le Mans's box, up to 4 m off. Up to thirty, each
+    /// comes back as it does asked alone, whatever it is asked with, so a height kept is
+    /// one a later request answers again. That count is measured, not documented;
+    /// `elevation-check` is what notices it moving.
+    pub def batch(): Int32 = 25
 
     pub def sample(places: List[Place]): Result[String, List[Elevation.Sample]] \ { IO, Https } =
         let answer = samplePartial(places);
