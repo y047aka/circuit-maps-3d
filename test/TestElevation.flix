@@ -139,20 +139,41 @@ pub mod TestElevation {
         };
         Assert.assertEq(expected = 1, sent)
 
+    def pixel(value: String, lon: String, lat: String): String =
+        "{\"layerId\":0,\"attributes\":{\"Stretch.Pixel Value\":\"${value}\"},\"geometryType\":\"esriGeometryPoint\",\"geometry\":{\"x\":${lon},\"y\":${lat}}}"
+
+    def pixels(results: List[String]): String =
+        "{\"results\":[${String.intercalate(",", results)}]}"
+
     @Test
-    def testWallonieAnswersThePixelThePlaceStandsIn(): Unit \ Assert =
-        let at = {lat = 50.4431125, lon = 5.966015};
-        // Longitude first, with no tolerance, on a map a thousandth of a degree across.
-        Assert.assertTrue(String.contains({substr = "/identify?geometry=5.966015,50.4431125&"}, Elevation.Wallonie.urlOf(at)));
-        Assert.assertTrue(String.contains({substr = "&tolerance=0&mapExtent=5.9655"}, Elevation.Wallonie.urlOf(at)));
-        let answered = "{\"results\":[{\"layerId\":0,\"layerName\":\"Relief Wallonie - MNT 2021-2022 - 50cm\",\"displayFieldName\":\"\",\"attributes\":{\"Stretch.Pixel Value\":\"414.223145\"}}]}";
-        match Elevation.Wallonie.sampleOf(at, answered) {
-            case Err(problem) => Assert.assertTrueWithMsg(false, problem)
-            case Ok(read)     => Assert.assertTrue(read#metres == 414.223145 and read#resolution == 0.5)
+    def testWallonieIsAskedManyPlacesOnAMapThatHoldsThem(): Unit \ Assert =
+        let form = Elevation.Wallonie.form({lat = 50.437, lon = 5.97} :: {lat = 50.4375, lon = 5.971} :: Nil);
+        Assert.assertTrue(String.startsWith({prefix = "geometry=%7B%22points%22%3A%5B%5B5.97%2C50.437%5D%2C%5B5.971%2C50.4375%5D%5D"}, form));
+        Assert.assertTrue(String.contains({substr = "&geometryType=esriGeometryMultipoint&"}, form));
+        Assert.assertTrue(String.contains({substr = "&tolerance=0&mapExtent=5.9695"}, form));
+        Assert.assertTrue(String.contains({substr = "&returnGeometry=true&"}, form));
+        Assert.assertEq(expected = Some(110), Elevation.requestEstimate(Elevation.Source.WalloniaMnt, 10965))
+
+    @Test
+    def testWallonieAnswersThePixelEachPlaceStandsIn(): Unit \ Assert =
+        let asked = {lat = 50.437, lon = 5.97} :: {lat = 50.4375, lon = 5.971} :: Nil;
+        // The degrees come back through the model's grid.
+        let first = pixel("381.567505", "5.9700000000000006", "50.437000000926005");
+        let second = pixel("388.463135", "5.971000000000001", "50.437500000926001");
+        let whole = Elevation.Wallonie.samplesPartial(asked, pixels(first :: second :: Nil));
+        Assert.assertEq(expected = None, whole#problem);
+        Assert.assertEq(expected = 381.567505 :: 388.463135 :: Nil, List.map(each -> each#metres, whole#samples));
+        Assert.assertTrue(List.forAll(each -> each#resolution == 0.5, whole#samples));
+        let refusedAs = (phrase, count, text) -> {
+            let read = Elevation.Wallonie.samplesPartial(asked, text);
+            List.length(read#samples) == count and Option.exists(String.contains({substr = phrase}), read#problem)
         };
-        // A place outside Wallonia is answered with no result at all.
-        Assert.assertTrue(refused("holds no height at [5.966015,50.4431125]", Elevation.Wallonie.sampleOf(at, "{\"results\":[]}")));
-        Assert.assertTrue(refused("answered no results", Elevation.Wallonie.sampleOf(at, "{\"error\":{\"code\":400}}")))
+        // A place outside Wallonia ends the answer there: what came before it is kept.
+        Assert.assertTrue(refusedAs("holds no height at [5.971,50.4375]", 1, pixels(first :: Nil)));
+        Assert.assertTrue(refusedAs("holds no height at [5.97,50.437]", 0, pixels(Nil)));
+        // A height read at another place is not taken for this one's.
+        Assert.assertTrue(refusedAs("holds no height at [5.97,50.437]", 0, pixels(second :: first :: Nil)));
+        Assert.assertTrue(refusedAs("answered no results", 0, "{\"error\":{\"code\":400}}"))
 
     @Test
     def testUtmIsTheGridSirgas2000WritesSaoPauloOn(): Unit \ Assert =

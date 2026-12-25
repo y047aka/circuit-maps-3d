@@ -372,7 +372,7 @@ pub mod Elevation {
         case Source.IgnLidarHd       => Elevation.Geopf.batch()
         case Source.IcgcLidar2m      => 40
         case Source.GsiDem           => 40
-        case Source.WalloniaMnt      => 40
+        case Source.WalloniaMnt      => Elevation.Wallonie.batch()
         case Source.PmspLidar2017    => Int32.maxValue()
     }
 
@@ -387,7 +387,7 @@ pub mod Elevation {
         case Source.IgnLidarHd       => Some(Elevation.Geopf.batch())
         case Source.IcgcLidar2m      => Some(1)
         case Source.GsiDem           => Some(1)
-        case Source.WalloniaMnt      => Some(1)
+        case Source.WalloniaMnt      => Some(Elevation.Wallonie.batch())
     }
 
     /// The requests a fresh sample of `count` places needs, before retries. `None`
