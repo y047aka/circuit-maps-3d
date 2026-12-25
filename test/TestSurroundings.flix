@@ -335,6 +335,13 @@ pub mod TestSurroundings {
         }
 
     @Test
+    def testProgressAccountsForAlreadyKeptSamples(): Unit \ Assert =
+        Assert.assertTrue(Surroundings.Height.progressDue(2000, 1594, 594, false));
+        Assert.assertFalse(Surroundings.Height.progressDue(2000, 1094, 594, false));
+        Assert.assertTrue(Surroundings.Height.progressDue(2000, 2000, 594, false));
+        Assert.assertTrue(Surroundings.Height.progressDue(2000, 1094, 594, true))
+
+    @Test
     def testAnAreaUsesOneRepresentativeHeightAndARoadIsWalked(): Unit \ Assert =
         let laid = heightInput();
         let representative = Surroundings.Height.representative(List.head(laid#areas) |> Option.getWithDefault({kind = "building", ring = Nil, elevation = None}));

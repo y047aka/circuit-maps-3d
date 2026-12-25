@@ -178,8 +178,15 @@ pub mod Surroundings.Height {
 
     /// Progress goes to stderr so it does not mix with the command's final report.
     /// The first and last counts are always shown; intermediate counts are throttled.
-    def reportProgress(circuit: Circuit, total: Int32, done: Int32, always: Bool): Unit \ IO =
-        if (always or done == total or Int32.remainder(done, progressInterval()) == 0)
+    /// Whether a progress line is due. The interval is measured from the samples
+    /// already kept when the run started, so a cache with an offset does not skip every
+    /// intermediate report.
+    pub def progressDue(total: Int32, done: Int32, since: Int32, always: Bool): Bool =
+        let elapsed = done - since;
+        always or done == total or (elapsed >= 0 and Int32.remainder(elapsed, progressInterval()) == 0)
+
+    def reportProgress(circuit: Circuit, total: Int32, done: Int32, since: Int32, always: Bool): Unit \ IO =
+        if (progressDue(total, done, since, always))
             Console.runWithIO(() -> Console.eprintln("${circuit#word}: ${done} / ${total} heights kept"))
         else
             ()
@@ -335,10 +342,10 @@ pub mod Surroundings.Height {
                                     match checkRequestLimit(circuit, plan, asked#maxRequests) {
                                         case Err(problem) => Outcome.Failed(problem)
                                         case Ok(_) =>
-                                            reportProgress(circuit, plan#places, plan#kept, true);
+                                            reportProgress(circuit, plan#places, plan#kept, plan#kept, true);
                                             let keeping = samples -> {
                                                 keep(circuit, dataset, samples)
-                                                    |> Result.map(_ -> reportProgress(circuit, plan#places, List.length(samples), false))
+                                                    |> Result.map(_ -> reportProgress(circuit, plan#places, List.length(samples), plan#kept, false))
                                             };
                                             match Elevation.gatheredForSource(source, wanted, have, keeping) {
                                                 case Err(problem) => Outcome.Failed("${circuit#word}: ${problem}")
