@@ -266,8 +266,12 @@ pub mod TestElevation {
 
     @Test
     def testPmspListsItsTilesAPageAtATime(): Unit \ Assert =
-        let page = "<ListBucketResult><NextContinuationToken>1HX+e/l=</NextContinuationToken><Contents><Key>MDS_color_2122-211.laz</Key><Size>4</Size></Contents><Contents><Key>readme.txt</Key></Contents><Contents><Key>MDS_color_2122-212.laz</Key></Contents></ListBucketResult>";
-        Assert.assertTrue(Elevation.Pmsp.keysOf(page) == "MDS_color_2122-211.laz" :: "MDS_color_2122-212.laz" :: Nil);
+        let page = "<ListBucketResult><NextContinuationToken>1HX+e/l=</NextContinuationToken><Contents><Key>MDS_color_2122-211.laz</Key><ETag>&quot;26-6&quot;</ETag><Size>4</Size></Contents><Contents><Key>readme.txt</Key></Contents><Contents><Key>MDS_color_2122-212.laz</Key><ETag>&quot;96&quot;</ETag></Contents></ListBucketResult>";
+        match Elevation.Pmsp.listedOn(page) {
+            case Err(problem) => Assert.assertTrueWithMsg(false, problem)
+            case Ok(tiles)    => Assert.assertTrue(List.map(each -> (each#name, each#etag), tiles) == ("MDS_color_2122-211.laz", "26-6") :: ("MDS_color_2122-212.laz", "96") :: Nil)
+        };
+        Assert.assertTrue(refused("lists a.laz without an ETag", Elevation.Pmsp.listedOn("<Contents><Key>a.laz</Key></Contents>")));
         Assert.assertTrue(Elevation.Pmsp.continuationOf(page) == Some("1HX+e/l="));
         Assert.assertTrue(Elevation.Pmsp.continuationOf("<ListBucketResult><Contents><Key>a.laz</Key></Contents></ListBucketResult>") == None)
 
@@ -309,6 +313,62 @@ pub mod TestElevation {
             south = grid#north - 0.1,
             north = grid#north + 0.1
         }
+
+    /// The headers read for a listing of `listed` where `have` is kept and `failing` cannot
+    /// be read: what came of it, the tiles asked for, and the index as each keeping left it.
+    def indexing(listed: List[(String, String)], have: List[(String, String)], failing: String): (Result[String, List[String]], List[String], List[List[(String, String)]]) =
+        let grid = {east = 0.0, north = 0.0};
+        region rc {
+            let asked: Ref[List[String], rc] = Ref.fresh(rc, Nil);
+            let kept: Ref[List[List[(String, String)]], rc] = Ref.fresh(rc, Nil);
+            let outcome = Elevation.Pmsp.indexed(
+                List.map(match (name, etag) -> {name = name, etag = etag}, listed),
+                List.map(match (name, etag) -> {etag = etag, tile = pmspTile(name, grid)}, have),
+                name -> {
+                    Ref.put(name :: Ref.get(asked), asked);
+                    if (name == failing) Err("no header") else Ok(pmspTile(name, grid))
+                },
+                index -> {
+                    Ref.put(List.map(each -> (each#tile#name, each#etag), index) :: Ref.get(kept), kept);
+                    Ok(())
+                }
+            );
+            (Result.map(List.map(tile -> tile#name), outcome), List.reverse(Ref.get(asked)), List.reverse(Ref.get(kept)))
+        }
+
+    @Test
+    def testPmspReadsOnlyTheHeadersTheBucketHasChanged(): Unit \ Assert =
+        let listed = ("a", "1") :: ("b", "2") :: ("c", "3") :: Nil;
+        // Nothing moved: nothing is asked and nothing is written.
+        Assert.assertTrue(indexing(listed, listed, "") == (Ok("a" :: "b" :: "c" :: Nil), Nil, Nil));
+        // One changed, one new, and one gone.
+        Assert.assertTrue(indexing(listed, ("a", "1") :: ("b", "0") :: ("z", "9") :: Nil, "")
+            == (Ok("a" :: "b" :: "c" :: Nil), "b" :: "c" :: Nil, listed :: Nil));
+        Assert.assertTrue(indexing(listed, List.append(listed, ("z", "9") :: Nil), "")
+            == (Ok("a" :: "b" :: "c" :: Nil), Nil, listed :: Nil))
+
+    @Test
+    def testPmspKeepsTheHeadersReadBeforeOneFails(): Unit \ Assert =
+        let listed = List.range(0, 45) |> List.map(i -> ("t${i}", "e"));
+        let (outcome, asked, kept) = indexing(listed, Nil, "t42");
+        Assert.assertTrue(refused("no header (42 of 45 tile headers are kept", outcome));
+        Assert.assertEq(expected = 43, List.length(asked));
+        Assert.assertEq(expected = 20 :: 40 :: 42 :: Nil, List.map(List.length, kept));
+        // The next run goes on from what was kept.
+        let (_, rest, _) = indexing(listed, List.take(42, listed), "");
+        Assert.assertEq(expected = "t42" :: "t43" :: "t44" :: Nil, rest)
+
+    @Test
+    def testPmspHeadersReadBackAsTheyWereKept(): Unit \ Assert =
+        let tile = {name = "a.laz", scale = (0.01, 0.01, 0.001), offset = (0.0, -0.5, 1.0e-4), west = 319234.25, east = 319339.51, south = 7344056.123456789, north = 12345678.912};
+        let text = Elevation.Pmsp.writtenIndex({etag = "26-6", tile = tile} :: Nil);
+        match Elevation.Pmsp.readIndex(text) {
+            case Err(problem) => Assert.assertTrueWithMsg(false, problem)
+            case Ok(index) =>
+                let said = each -> (each#etag, each#tile#name, each#tile#scale, each#tile#offset, each#tile#west :: each#tile#east :: each#tile#south :: each#tile#north :: Nil);
+                Assert.assertTrue(List.map(said, index) == said({etag = "26-6", tile = tile}) :: Nil)
+        };
+        Assert.assertTrue(refused("tile 1 is not whole", Elevation.Pmsp.readIndex("{\"tiles\": [{\"name\": \"a.laz\"}]}")))
 
     def pmspReturn(grid: Geodesy.Utm.Grid, up: Float64): Elevation.Pmsp.Return =
         {east = grid#east, north = grid#north, up = up}

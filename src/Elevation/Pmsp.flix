@@ -7,6 +7,11 @@
 /// stands within reach of are then read through, and only their ground returns (class 2)
 /// near some place are kept.
 ///
+/// Reading every header takes over four hours at this project's pace, so what they say is
+/// kept (`Circuit.keptTiles`), each beside the tag the bucket's listing gives the tile's
+/// contents. A run asks for the listing, six pages of it, and reads the headers of the
+/// tiles that are new to it or whose tag has changed.
+///
 /// A place's height is the median of the ground returns within 1 m of it, or within 1.5 m
 /// where none stands that near: under a bridge the ground holds no return. The sample's
 /// resolution is the radius it was read within.
@@ -22,6 +27,8 @@ pub mod Elevation.Pmsp {
     use Geodesy.Utm.Grid
     use Net.HttpRequest.HttpRequest
     use Net.Https.Https
+    use Util.Json.Json
+    use Sys.Console
 
     pub def service(): String = "https://laz-m3dc-pmsp.s3.sa-east-1.amazonaws.com"
 
@@ -45,6 +52,18 @@ pub mod Elevation.Pmsp {
         north  = Float64
     }
 
+    /// A tile as the bucket lists it: its key, and the tag that changes with its contents.
+    pub type alias Listed = {
+        name = String,
+        etag = String
+    }
+
+    /// What a tile's header said, and the tag the tile was listed under when it was read.
+    pub type alias Indexed = {
+        etag = String,
+        tile = Tile
+    }
+
     /// One ground return, in metres on the zone.
     pub type alias Return = {
         east  = Float64,
@@ -66,20 +85,25 @@ pub mod Elevation.Pmsp {
         samplePartialWith(places, _ -> Ok(()))
 
     /// The same with a checkpoint after each place's height is calculated. This keeps a
-    /// long tile read resumable without asking for the bucket's headers again per place.
+    /// long tile read resumable.
     pub def samplePartialWith(places: List[Place], checkpoint: List[Elevation.Sample] -> Result[String, Unit] \ ef): Elevation.SampleBatch \ { IO, Https, ef } =
         let grids = List.map(Geodesy.Utm.gridOf(23, true), places);
         let cells = List.foldLeft((kept, at) -> List.foldLeft((acc, cell) -> Set.insert(cell, acc), kept, around(at)), Set.empty(), grids);
         let setup = forM(
-            names <- tileNames(None, Nil);
-            heads <- Service.openings(List.map(urlOf, names), 227, who());
-            tiles <- List.zip(names, heads) |> Result.traverse(match (name, head) -> tileOf(name, head))
+            have   <- keptIndex();
+            listed <- listing(None, Nil);
+            tiles  <- indexed(listed, have, opened, keepIndex(List.length(listed)))
         ) yield tiles;
         match setup {
             case Err(problem) => Elevation.sampleFailure(problem, Nil)
             case Ok(tiles) =>
                 let wanted = List.filter(tile -> List.exists(within(tile), grids), tiles);
-                let readTile = tile -> Service.streamed(urlOf(tile#name), who(), groundNear(tile, cells));
+                // A tile is streamed past the handler that paces every other request, so
+                // the pace is kept here, before each.
+                let readTile = tile -> {
+                    Net.HttpLayer.sleep(Time.Duration.toMillis(Service.pace()));
+                    Service.streamed(urlOf(tile#name), who(), groundNear(tile, cells))
+                };
                 samplePlaces(List.zip(places, grids), wanted, Nil, Nil, readTile, checkpoint)
         }
 
@@ -131,8 +155,8 @@ pub mod Elevation.Pmsp {
 
     // ---------------------------------------------------------------- the bucket
 
-    /// Every tile's key, a page of the bucket's listing at a time.
-    def tileNames(token: Option[String], kept: List[String]): Result[String, List[String]] \ { IO, Https } =
+    /// Every tile, a page of the bucket's listing at a time.
+    def listing(token: Option[String], kept: List[Listed]): Result[String, List[Listed]] \ { IO, Https } =
         let url = match token {
             case None        => "${service()}/?list-type=2"
             case Some(after) => "${service()}/?list-type=2&continuation-token=${URLEncoder.encode(after, StandardCharsets.UTF_8)}"
@@ -140,25 +164,149 @@ pub mod Elevation.Pmsp {
         match Elevation.sentHolding(HttpRequest.get(url), who(), "<ListBucketResult") {
             case Err(problem) => Err(problem)
             case Ok(page) =>
-                let names = List.append(kept, keysOf(page));
-                match continuationOf(page) {
-                    case None        => Ok(names)
-                    case Some(after) => tileNames(Some(after), names)
+                match listedOn(page) {
+                    case Err(problem) => Err(problem)
+                    case Ok(some) =>
+                        let tiles = List.append(kept, some);
+                        match continuationOf(page) {
+                            case None        => Ok(tiles)
+                            case Some(after) => listing(Some(after), tiles)
+                        }
                 }
         }
 
-    /// The LAZ keys a page of an S3 listing names, in its order.
-    pub def keysOf(page: String): List[String] =
-        String.splitOn({substr = "<Key>"}, page)
+    /// The LAZ tiles a page of an S3 listing names, in its order. A tile listed without a
+    /// tag is refused: nothing would say when its kept header had gone out of date.
+    pub def listedOn(page: String): Result[String, List[Listed]] =
+        let valueOf = (tag, entry) -> match String.splitOn({substr = "<${tag}>"}, entry) {
+            case _ :: rest :: _ => Some(String.takeWhile(c -> c != '<', rest))
+            case _              => None
+        };
+        String.splitOn({substr = "<Contents>"}, page)
             |> List.drop(1)
-            |> List.map(String.takeWhile(c -> c != '<'))
-            |> List.filter(String.endsWith({suffix = ".laz"}))
+            |> List.filterMap(entry -> valueOf("Key", entry) |> Option.map(name -> (name, entry)))
+            |> List.filter(match (name, _) -> String.endsWith({suffix = ".laz"}, name))
+            |> Result.traverse(match (name, entry) -> match valueOf("ETag", entry) {
+                case Some(tag) => Ok({name = name, etag = String.replace(src = "&quot;", dst = "", tag)})
+                case None      => Err("${who()} lists ${name} without an ETag")
+            })
 
     /// The token a truncated listing hands on, if the listing was truncated.
     pub def continuationOf(page: String): Option[String] =
         match String.splitOn({substr = "<NextContinuationToken>"}, page) {
             case _ :: rest :: _ => Some(String.takeWhile(c -> c != '<', rest))
             case _              => None
+        }
+
+    // ---------------------------------------------------------------- the kept headers
+
+    /// How many headers are read between two keepings: a minute's.
+    def between(): Int32 = 20
+
+    /// Every listed tile's header, in the listing's order: the one `have` holds under the
+    /// same tag, or else the one `open` reads. The headers read so far are handed to `keep`
+    /// every `between`, and when the reading ends or fails, so the next run reads only the
+    /// rest. A tile the bucket no longer lists is dropped.
+    pub def indexed(listed: List[Listed], have: List[Indexed], open: String -> Result[String, Tile] \ ef1, keep: List[Indexed] -> Result[String, Unit] \ ef2): Result[String, List[Tile]] \ ef1 + ef2 =
+        let tags = listed |> List.map(each -> (each#name, each#etag)) |> List.toMap;
+        let current = have |> List.filter(each -> Map.get(each#tile#name, tags) == Some(each#etag));
+        let ordered = held -> List.filterMap(each -> Map.get(each#name, held), listed);
+        def go(rest, held, fresh) = match rest {
+            case Nil => Ok(held)
+            case one :: more =>
+                match open(one#name) {
+                    case Err(problem) =>
+                        let said = "${problem} (${Map.size(held)} of ${List.length(listed)} tile headers are kept: the same command again reads the rest)";
+                        match keep(ordered(held)) {
+                            case Err(unkept) => Err("${said}; and they could not be kept: ${unkept}")
+                            case Ok(_)       => Err(said)
+                        }
+                    case Ok(tile) =>
+                        let now = Map.insert(one#name, {etag = one#etag, tile = tile}, held);
+                        if (fresh + 1 < between())
+                            go(more, now, fresh + 1)
+                        else
+                            match keep(ordered(now)) {
+                                case Err(problem) => Err(problem)
+                                case Ok(_)        => go(more, now, 0)
+                            }
+                }
+        };
+        let start = current |> List.map(each -> (each#tile#name, each)) |> List.toMap;
+        let wanting = List.filter(each -> not Map.memberOf(each#name, start), listed);
+        match go(wanting, start, 0) {
+            case Err(problem) => Err(problem)
+            case Ok(held) =>
+                let all = ordered(held);
+                let tiles = List.map(each -> each#tile, all);
+                if (List.isEmpty(wanting) and List.length(current) == List.length(have))
+                    Ok(tiles)
+                else
+                    keep(all) |> Result.map(_ -> tiles)
+        }
+
+    /// A tile's header, asked of the bucket.
+    def opened(name: String): Result[String, Tile] \ { IO, Https } =
+        Elevation.sentOpening(HttpRequest.get(urlOf(name)), who(), 227) |> Result.flatMap(tileOf(name))
+
+    /// The kept headers, or none where none are kept yet. A malformed file is refused, as a
+    /// malformed file of heights is.
+    def keptIndex(): Result[String, List[Indexed]] \ IO =
+        let path = Circuit.keptTiles();
+        match Util.Files.exists(path) {
+            case Err(problem) => Err("${path}: ${problem}")
+            case Ok(false)    => Ok(Nil)
+            case Ok(true) =>
+                Cli.Errors.readFile(path)
+                    |> Result.mapErr(problem -> "${problem}")
+                    |> Result.flatMap(text -> readIndex(text) |> Result.mapErr(problem -> "${path}: ${problem}; repair or remove it"))
+        }
+
+    def keepIndex(total: Int32, index: List[Indexed]): Result[String, Unit] \ IO =
+        Cli.Errors.writeFileAtomic(Circuit.keptTiles(), writtenIndex(index))
+            |> Result.mapErr(problem -> "${problem}")
+            |> Result.map(_ -> Console.runWithIO(() -> Console.eprintln("${who()}: ${List.length(index)} / ${total} tile headers kept")))
+
+    /// The kept headers as they are written: whose they are, then a tile a line.
+    pub def writtenIndex(index: List[Indexed]): String =
+        let dataset = Elevation.datasetOf(Elevation.Source.PmspLidar2017);
+        let text = Geometry.Write.text;
+        let numbers = values -> "[${values |> List.map(Geometry.Write.number) |> String.intercalate(",")}]";
+        let three = match (x, y, z) -> numbers(x :: y :: z :: Nil);
+        let line = each -> {
+            let tile = each#tile;
+            "{\"name\":${text(tile#name)},\"etag\":${text(each#etag)},\"scale\":${three(tile#scale)},\"offset\":${three(tile#offset)},\"extent\":${numbers(tile#west :: tile#south :: tile#east :: tile#north :: Nil)}}"
+        };
+        "{\"source\": ${text(dataset#name)}, \"license\": ${text(dataset#license)}, \"service\": ${text(dataset#service)}, \"tiles\": [\n${index |> List.map(line) |> String.intercalate(",\n")}\n]}\n"
+
+    /// The kept headers, read. A tile missing any of its parts is a file edited by hand, and
+    /// is refused rather than skipped.
+    pub def readIndex(text: String): Result[String, List[Indexed]] =
+        match Util.Json.parse(text) {
+            case Err(problem) => Err("the kept tile headers are no JSON: ${problem}")
+            case Ok(Json.JObject(root)) =>
+                match Map.get("tiles", root) {
+                    case Some(Json.JArray(items)) =>
+                        List.zip(List.range(1, Vector.length(items) + 1), Vector.toList(items))
+                            |> Result.traverse(match (at, json) -> Option.toOk("the kept tile headers' tile ${at} is not whole", indexedOf(json)))
+                    case _ => Err("the kept tile headers hold no tiles")
+                }
+            case Ok(_) => Err("the kept tile headers are no JSON object")
+        }
+
+    def indexedOf(json: Json): Option[Indexed] =
+        match json {
+            case Json.JObject(members) =>
+                let numbers = key -> match Map.get(key, members) {
+                    case Some(Json.JArray(items)) => Vector.toList(items) |> Option.traverse(Geometry.number)
+                    case _                        => None
+                };
+                match (Geometry.word("name", members), Geometry.word("etag", members), numbers("scale"), numbers("offset"), numbers("extent")) {
+                    case (Some(name), Some(etag), Some(sx :: sy :: sz :: Nil), Some(ox :: oy :: oz :: Nil), Some(west :: south :: east :: north :: Nil)) =>
+                        Some({etag = etag, tile = {name = name, scale = (sx, sy, sz), offset = (ox, oy, oz), west = west, east = east, south = south, north = north}})
+                    case _ => None
+                }
+            case _ => None
         }
 
     // ---------------------------------------------------------------- a tile's header

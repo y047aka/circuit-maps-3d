@@ -54,7 +54,8 @@ pub mod TestCircuit {
             Assert.assertTrue(
                 List.memberOf(Circuit.lastPart(Circuit.keptSurroundingsElevation(circuit)), Circuit.keptNames())
             )
-        }
+        };
+        Assert.assertTrue(List.memberOf(Circuit.lastPart(Circuit.keptTiles()), Circuit.keptNames()))
 
     /// Kept evidence and served bytes stand apart: the answer is never served, and no served file is kept evidence. A name shared between the
     /// two is a fence reading its own evidence as the drawing, or a warning calling a

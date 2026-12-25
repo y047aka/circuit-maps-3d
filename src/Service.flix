@@ -5,9 +5,9 @@
 /// reading of what a service *answered with*. What each service is asked is its own
 /// module's: `Overpass` walks its runners, `Elevation` its sources.
 ///
-/// A file store is asked here too, for files rather than answers: the opening bytes of
-/// many files at once, and a whole file streamed to whoever reads it. Neither is JSON, so
-/// each is read by its status alone, and a store is not paced as a service is.
+/// A file store is asked here too, for files rather than answers: a file's opening bytes,
+/// and a whole file streamed to whoever reads it. Neither is JSON, so each is read by its
+/// status alone. A streamed file goes past the paced handler, and its caller keeps the pace.
 pub mod Service {
 
     use IoError.ErrorKind
@@ -23,7 +23,6 @@ pub mod Service {
     import java.time.{Instant => JInstant}
     import java.time.{ZonedDateTime => JZonedDateTime}
     import java.time.format.{DateTimeFormatter => JDateTimeFormatter}
-    import java.util.concurrent.CompletableFuture
     use Net.HttpRequest.HttpRequest
     use Net.HttpResponse.HttpResponse
     use Net.Https.Https
@@ -173,6 +172,16 @@ pub mod Service {
                 else Err("${asked} answered with something that is no PNG"))
         }
 
+    /// One request sent to a file store for a file's first `count` bytes. A store that
+    /// ignores the range sends the whole file, which is refused rather than read.
+    pub def sendOpening(request: HttpRequest, asked: String, count: Int32): Result[Failure, Vector[Int8]] \ { IO, Https } =
+        match Https.send(Net.HttpRequest.withHeader("Range", "bytes=0-${count - 1}", request)) {
+            case Err(error)   => Err({status = None, after = None, problem = worded(error)})
+            case Ok(response) => answeredIn(response, asked, Net.HttpResponse.bodyBytes, bytes ->
+                if (Vector.length(bytes) <= count) Ok(bytes)
+                else Err("${asked} sent ${Vector.length(bytes)} bytes of ${Net.HttpRequest.url(request)}, not its first ${count}"))
+        }
+
     def sendFor(request: HttpRequest, asked: String, read: String -> Result[String, String]): Result[Failure, String] \ { IO, Https } =
         match Https.send(request) {
             case Err(error)   => Err({status = None, after = None, problem = worded(error)})
@@ -255,47 +264,6 @@ pub mod Service {
         case Refused(String)
         case Failed(String)
     }
-
-    /// How many files' openings are asked at once.
-    def together(): Int32 = 32
-
-    /// The first `count` bytes of each of `urls`, in their order.
-    pub def openings(urls: List[String], count: Int32, asked: String): Result[String, List[Vector[Int8]]] \ IO =
-        let client = HttpClient.newHttpClient();
-        batches(urls)
-            |> Result.traverse(batch -> {
-                let pending = List.map(url -> (url, client.sendAsync(ranged(url, count), BodyHandlers.ofByteArray())), batch);
-                Result.traverse(pair -> match pair {
-                    case (url, future) =>
-                        retried(1, () -> openingOf(url, count, asked, future), () -> openingOf(url, count, asked, client.sendAsync(ranged(url, count), BodyHandlers.ofByteArray())))
-                }, pending)
-            })
-            |> Result.map(List.flatten)
-
-    def batches(urls: List[String]): List[List[String]] =
-        if (List.isEmpty(urls)) Nil
-        else List.take(together(), urls) :: batches(List.drop(together(), urls))
-
-    def ranged(url: String, count: Int32): JHttpRequest \ IO =
-        let last = count - 1;
-        JHttpRequest.newBuilder(URI.create(url)).header("User-Agent", userAgent()).header("Range", "bytes=0-${last}").build()
-
-    /// A store that ignores the range answers 200 with the whole file, which is refused
-    /// rather than read: a tile is tens of megabytes.
-    def openingOf(url: String, count: Int32, asked: String, future: CompletableFuture[JHttpResponse[Array[Int8, Static]]]): Fetched[Vector[Int8]] \ IO =
-        try {
-            let response = future.join();
-            let status = response.statusCode();
-            let body = response.body();
-            if (status != 200 and status != 206)
-                byStatus(status, url, asked)
-            else if (Array.length(body) > count)
-                Fetched.Refused("${asked} sent the whole of ${url}, not its first ${count} bytes")
-            else
-                Fetched.Got(Array.toVector(body))
-        } catch {
-            case e: Throwable => Fetched.Failed("${asked} answered nothing for ${url}: ${e.getMessage()}")
-        }
 
     /// A whole file, handed to `read` as it arrives, so a file of millions of points is
     /// never held whole. A file cut off half way is asked for again from its start.

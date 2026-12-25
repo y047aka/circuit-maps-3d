@@ -522,6 +522,11 @@ pub mod Circuit {
     pub def keptSurroundingsElevation(circuit: Circuit): String =
         keptIn(circuit, keptSurroundingsElevationName())
 
+    /// What the headers of São Paulo's LiDAR tiles say (`Elevation.Pmsp`), kept so that a
+    /// run reads only the headers of the tiles that have changed.
+    pub def keptTiles(): String =
+        keptIn(saoPaulo(), keptTilesName())
+
     def keptIn(circuit: Circuit, name: String): String =
         "${inputDir()}/${circuit#word}/${name}"
 
@@ -564,13 +569,17 @@ pub mod Circuit {
     pub def keptSurroundingsElevationName(): String =
         "surroundings-elevation.json"
 
+    /// The name the LiDAR tiles' headers are kept under.
+    pub def keptTilesName(): String =
+        "lidar-tiles.json"
+
     /// The names that say a directory was made for a circuit — the spec, the ones
-    /// `keptAnswer`, `keptElevation` and `keptSurroundingsElevation` write, and the ones
+    /// `keptAnswer`, `keptElevation`, `keptSurroundingsElevation` and `keptTiles` write, and the ones
     /// the fence's warning looks for in a directory it listed. The warning is the reading
     /// that can be wrong unnoticed: a name spelled a second time somewhere is a directory
     /// it stops calling out, and a fence that stays green.
     pub def keptNames(): List[String] =
-        specName() :: keptAnswerName() :: keptElevationName() :: keptSurroundingsElevationName() :: Nil
+        specName() :: keptAnswerName() :: keptElevationName() :: keptSurroundingsElevationName() :: keptTilesName() :: Nil
 
     /// A path's last part: the name a file is known by where a directory has been
     /// listed rather than a path authored. Everything above the name is dropped rather

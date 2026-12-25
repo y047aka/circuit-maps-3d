@@ -1,6 +1,7 @@
 /// Whether a circuit's kept heights are still what their source answers: the kept places
 /// asked again, as a fresh `--fetch` would ask them, and every height held to the one
-/// kept, to the last figure. Nothing is written.
+/// kept, to the last figure. No height is written; São Paulo's tile headers are kept as
+/// they are read, as any run of its source keeps them.
 ///
 /// A height that differs is the source's data or its reading having moved, or a height
 /// kept some other way than it is asked now; either way the kept file is not one a later

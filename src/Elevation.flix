@@ -482,6 +482,10 @@ pub mod Elevation {
             case Err(failure)                                   => Err(failure)
         }, 1)
 
+    /// The same, of a file store asked for a file's first `count` bytes.
+    pub def sentOpening(request: Net.HttpRequest.HttpRequest, who: String, count: Int32): Result[String, Vector[Int8]] \ { IO, Net.Https.Https } =
+        retried(() -> Service.sendOpening(request, who, count), 1)
+
     def retried(asking: Unit -> Result[Service.Failure, a] \ { IO, Net.Https.Https }, attempt: Int32): Result[String, a] \ { IO, Net.Https.Https } =
         match asking() {
             case Ok(answer) => Ok(answer)

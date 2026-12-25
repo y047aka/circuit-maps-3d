@@ -27,6 +27,7 @@ Each circuit's inputs — the spec the geometry was laid from, and the evidence 
 | `circuits/<word>/overpass.json` | the Overpass answer the geometry was written from, kept by `--fetch`; |
 | `circuits/<word>/elevation.json` | the heights its places were sampled at, kept by `elevation --fetch`. |
 | `circuits/<word>/surroundings-elevation.json` | the surrounding roads' and areas' ground heights, kept separately by `surroundings-elevation --fetch`. |
+| `circuits/sao_paulo/lidar-tiles.json` | where each of the LiDAR tiles São Paulo's heights are read from stands, off the tiles' own headers (below). |
 | `src/`, `test/` | The pipeline, a Flix project (`flix.toml`). |
 | `viewer/` | The viewer: an Elm SPA, bundled by Vite, that draws every circuit in 3D for review (below). The only npm project: it owns `package.json` and `pnpm-lock.yaml`. |
 | `docs/adding-a-circuit.md` | The steps of adding a circuit, or taking a newer map for one. |
@@ -175,7 +176,8 @@ Surroundings have a separate cache, `circuits/<word>/surroundings-elevation.json
 
 **A kept height is what its source answers at the place it is kept under, whatever it was asked with**, so asking again answers it again until the source changes. Two things are held for that: a request carries no more places than its source reads one by one (`Elevation.Geopf.batch` — IGN's reads coarser past some thirty), and a height is kept only under the degrees it was asked at. `elevation-check <word>` asks the kept places again and names what moved; it is how a source's new model is noticed. `--every 50` asks for one place in fifty, which is what the sources answering one place a request need.
 
-**São Paulo's source is a point cloud no service answers a place of**, so `--fetch` reads every one of the city's 5,544 LiDAR tiles' headers to find the few the lap stands on, then streams those through `laszip4j` (LGPL-2.1) and keeps only the ground returns near a place; no tile is written to disk.
+**São Paulo's source is a point cloud no service answers a place of**, so `--fetch` finds the few of the city's 5,544 LiDAR tiles the lap stands on by the extents in the tiles' headers, then streams those through `laszip4j` (LGPL-2.1) and keeps only the ground returns near a place; no tile is written to disk.
+The headers are kept in `circuits/sao_paulo/lidar-tiles.json`, each with the ETag the bucket lists its tile under. A run asks for the listing (six requests) and reads only the headers of tiles that are new or whose ETag has changed. Reading them all, at three seconds each, takes over four hours; it is kept every twenty headers, so a run that stops goes on from there. The tiles are streamed at the same pace.
 The places are found on the tiles' SIRGAS 2000 / UTM 23S grid by `proj4j` (Apache 2.0); those two are the project's only Maven dependencies. Each calculated place is checkpointed as it goes, so a later tile or place failure does not discard the earlier heights.
 A height there is the median of the ground returns within 1 m of the place, or 1.5 m under a bridge, so it is read here rather than taken off a model; `resolution_m` says which radius.
 
