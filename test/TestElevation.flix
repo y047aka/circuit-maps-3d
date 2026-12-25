@@ -3,7 +3,12 @@
 /// back. Which heights a survey's points are given is `TestSurvey`'s.
 pub mod TestElevation {
 
+    import java.awt.image.BufferedImage
+    import java.awt.image.RenderedImage
+    import java.io.ByteArrayOutputStream
+    import java.io.OutputStream
     import java.lang.{Double => JDouble}
+    import javax.imageio.ImageIO
 
     use Geodesy.Place
     use Net.HttpRequest
@@ -174,6 +179,72 @@ pub mod TestElevation {
         // A height read at another place is not taken for this one's.
         Assert.assertTrue(refusedAs("holds no height at [5.97,50.437]", 0, pixels(second :: first :: Nil)));
         Assert.assertTrue(refusedAs("answered no results", 0, "{\"error\":{\"code\":400}}"))
+
+    @Test
+    def testAGsiTileIsTheOneAPlaceStandsOn(): Unit \ Assert =
+        let suzuka = {lon = 136.524798, lat = 34.841233};
+        Assert.assertEq(expected = "https://cyberjapandata.gsi.go.jp/xyz/dem5a_png/15/28810/12996.png", Elevation.GsiTiles.urlOf("dem5a_png", 15, Elevation.GsiTiles.tileOf(15, suzuka)));
+        // DEM1A's coarser tile and its own, three of DEM5's and one of DEM10B's.
+        Assert.assertEq(expected = Some(6), Elevation.requestsFor(Elevation.Source.GsiTiles, suzuka :: suzuka :: Nil));
+        Assert.assertEq(expected = Some(0), Elevation.requestsFor(Elevation.Source.GsiTiles, Nil))
+
+    @Test
+    def testAGsiPixelIsAHeightInHundredthsOrNone(): Unit \ Assert =
+        Assert.assertEq(expected = Some(33.1), Elevation.GsiTiles.metresOf(0x000cee));
+        Assert.assertEq(expected = Some(33.1), Elevation.GsiTiles.metresOf(-16777216 + 0x000cee));
+        Assert.assertEq(expected = Some(-0.01), Elevation.GsiTiles.metresOf(0xffffff));
+        Assert.assertEq(expected = None, Elevation.GsiTiles.metresOf(0x800000))
+
+    /// A tile painted `colour` all over, as PNG.
+    def painted(colour: Int32): Vector[Int8] \ IO =
+        let image = new BufferedImage(256, 256, BufferedImage.TYPE_INT_RGB);
+        List.range(0, 256 * 256) |> List.forEach((at: Int32) -> image.setRGB(Int32.remainder(at, 256), at / 256, colour));
+        let out = new ByteArrayOutputStream();
+        let picture: RenderedImage = checked_cast(image);
+        let sink: OutputStream = checked_cast(out);
+        discard ImageIO.write(picture, "png", sink);
+        Array.toVector(out.toByteArray())
+
+    def modelNamed(url: String): String =
+        String.stripPrefix({substr = "https://cyberjapandata.gsi.go.jp/xyz/"}, url) |> Option.getWithDefault(url) |> String.takeWhile(c -> c != '/')
+
+    /// The models a place's tiles were asked of, in order, where `store` holds one tile of
+    /// each it names, and what was read of `at`.
+    def readOffTiles(at: Place, store: Map[String, Vector[Int8]]): (List[String], Elevation.SampleBatch) \ IO =
+        region rc {
+            let sent = Ref.fresh(rc, Nil);
+            let batch = run {
+                Elevation.GsiTiles.samplePartial(at :: Nil)
+            } with handler Https {
+                def request(req, k) = {
+                    let url = HttpRequest.url(req);
+                    Ref.put(modelNamed(url) :: Ref.get(sent), sent);
+                    let (status, body) = match Map.get(modelNamed(url), store) {
+                        case Some(bytes) => (200, bytes)
+                        case None        => (404, Vector.empty())
+                    };
+                    k(Ok(HttpResponse.HttpResponse({url = url, status = status, headers = Map.empty(), body = Net.Body.Bytes(body)})))
+                }
+            };
+            (List.reverse(Ref.get(sent)), batch)
+        }
+
+    @Test
+    def testAGsiPlaceIsReadOffTheBestModelThatHoldsIt(): Unit \ {Assert, IO} =
+        let at = {lon = 136.524798, lat = 34.841233};
+        // DEM1A does not reach here, DEM5A holds water, and DEM5B is not there either.
+        let (asked, batch) = readOffTiles(at, Map#{"dem5a_png" => painted(0x800000), "dem5c_png" => painted(0x000cee)});
+        Assert.assertEq(expected = "dem1a_png" :: "dem5a_png" :: "dem5b_png" :: "dem5c_png" :: Nil, asked);
+        Assert.assertEq(expected = None, batch#problem);
+        Assert.assertTrue(List.map(each -> (each#metres, each#resolution), batch#samples) == (33.1, 5.0) :: Nil);
+        // Where every model is without a height, the place is named rather than left out.
+        let (_, none) = readOffTiles(at, Map.empty());
+        Assert.assertTrue(List.isEmpty(none#samples) and Option.exists(String.contains({substr = "hold no height at [136.524798,34.841233]"}), none#problem))
+
+    @Test
+    def testAGsiTileThatIsNoPictureIsRefused(): Unit \ {Assert, IO} =
+        let model = {name = "dem5a_png", zoom = 15, resolution = 5.0};
+        Assert.assertTrue(refused("no picture", Elevation.GsiTiles.samplesOf(model, Nil, Vector#{1i8, 2i8, 3i8})))
 
     @Test
     def testUtmIsTheGridSirgas2000WritesSaoPauloOn(): Unit \ Assert =

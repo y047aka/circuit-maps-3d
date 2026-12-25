@@ -230,7 +230,7 @@ pub mod Surroundings {
                     verified <- match served#elevation {
                         case None => Ok(served)
                         case Some(previousHeight) =>
-                            match circuit#elevation {
+                            match Circuit.surroundingsSource(circuit) {
                                 case Some(source) if Elevation.datasetOf(source)#service == previousHeight#service =>
                                     Surroundings.Height.reapply(circuit, served) |> Result.mapErr(problem -> CliError.Reading(problem))
                                 case _ =>
@@ -303,7 +303,7 @@ pub mod Surroundings {
                                 match previous#elevation {
                                     case None => Ok(laid)
                                     case Some(previousHeight) =>
-                                        match circuit#elevation {
+                                        match Circuit.surroundingsSource(circuit) {
                                             case Some(source) if Elevation.datasetOf(source)#service == previousHeight#service =>
                                                 Surroundings.Height.reapply(circuit, laid)
                                                     |> Result.mapErr(problem -> CliError.Reading(problem))

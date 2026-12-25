@@ -137,7 +137,7 @@ pub mod Surroundings.Height {
             missing = missingCount,
             kept = total - missingCount,
             source = source,
-            requests = Elevation.requestEstimate(source, missingCount)
+            requests = Elevation.requestsFor(source, missing)
         }
 
     pub def planLines(circuit: Circuit, plan: Plan): List[String] =
@@ -151,7 +151,7 @@ pub mod Surroundings.Height {
                         let unit = if (size == 1) "place" else "places";
                         "estimated ${count} requests (${size} ${unit} per request, before retries)"
                     case (Some(count), None) =>
-                        "estimated ${count} requests (before retries)"
+                        "at most ${count} requests (a tile each, before retries)"
                     case (None, _) =>
                         "request count is tile-dependent; no fixed estimate"
                 };
@@ -330,7 +330,7 @@ pub mod Surroundings.Height {
                 match readCache(circuit) {
                     case Err(problem) => Outcome.Failed(problem)
                     case Ok(have) =>
-                        match circuit#elevation {
+                        match Circuit.surroundingsSource(circuit) {
                             case None => Outcome.Failed("${circuit#word}: no elevation source is authored for this circuit")
                             case Some(source) =>
                                 let dataset = Elevation.datasetOf(source);
@@ -398,7 +398,7 @@ pub mod Surroundings.Height {
     /// published precision. A malformed file is refused, rather than being mistaken for
     /// an empty cache and causing a full fetch.
     def readCache(circuit: Circuit): Result[String, List[Elevation.Sample]] \ IO =
-        match circuit#elevation {
+        match Circuit.surroundingsSource(circuit) {
             case None => Ok(Nil)
             case Some(source) =>
                 let dataset = Elevation.datasetOf(source);
@@ -464,7 +464,7 @@ pub mod Surroundings.Height {
     /// surrounding cache is used here, so a read-only refresh cannot create a new cache
     /// as a side effect.
     pub def reapply(circuit: Circuit, laid: Surroundings): Result[String, Surroundings] \ IO =
-        match circuit#elevation {
+        match Circuit.surroundingsSource(circuit) {
             case None => Err("${circuit#word}: no elevation source is authored for this circuit")
             case Some(source) =>
                 let dataset = Elevation.datasetOf(source);

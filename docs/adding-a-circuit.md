@@ -51,6 +51,7 @@ Its `file` is `geometry/<word>.geojson`; `TestCircuit` holds it to the word.
 - `timedFrom` — the relation member naming the line the lap is timed across; every metre is measured from it. Leave it `""` where the relation tags no member at the finish line (Monza's roles name the pit-exit light): the lap is then turned at `timingLine`'s place, as a box's is.
 - `timingLine` — the finish line's place (and the `within` the survey may allow). With a `timedFrom` it checks the tagged node; without one it *is* the zero.
 - `elevation` — the height source that covers the circuit's country, if any (`Elevation.Source`).
+- `surroundingsElevation` — the height source of the surroundings, where the lap's answers too few places per request for them (Suzuka reads GSI's tiles rather than its API); `None` is the lap's.
 - `decks` — a place where the lap passes over something other than its own track, such as a road in a tunnel, read where OpenStreetMap's road crosses the lap's line; the lap's own crossings need none. Find them in the height profile, as a pit some metres deep and tens of metres wide.
 
 **The finish line's place.** The map gives every distance from its finish line and none of its degrees.

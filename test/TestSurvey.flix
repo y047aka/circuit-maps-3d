@@ -358,6 +358,7 @@ pub mod TestSurvey {
                     timedFrom = cota#timedFrom,
                     timingLine = Some({place = place, within = Some(5.0)}),
                     elevation = cota#elevation,
+                    surroundingsElevation = cota#surroundingsElevation,
                     file = cota#file,
                     survey = cota#survey
                 };
@@ -371,6 +372,7 @@ pub mod TestSurvey {
                     timedFrom = narrowed#timedFrom,
                     timingLine = Some({place = place, within = None}),
                     elevation = narrowed#elevation,
+                    surroundingsElevation = narrowed#surroundingsElevation,
                     file = narrowed#file,
                     survey = narrowed#survey
                 };
@@ -652,6 +654,7 @@ pub mod TestSurvey {
         timedFrom = "",
         timingLine = timingLine,
         elevation = None,
+        surroundingsElevation = None,
         file = "nowhere.geojson",
         survey = "A square"
     }
@@ -762,6 +765,7 @@ pub mod TestSurvey {
         timedFrom = "",
         timingLine = timingLine,
         elevation = None,
+        surroundingsElevation = None,
         file = "nowhere.geojson",
         survey = "A square"
     }

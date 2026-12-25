@@ -37,6 +37,7 @@ pub mod Elevation {
         case IcgcLidar2m
         case LombardiaDtm5
         case GsiDem
+        case GsiTiles
         case WalloniaMnt
         case EmiliaRomagnaDtm
         case PmspLidar2017
@@ -55,7 +56,7 @@ pub mod Elevation {
 
     /// Every source, in no order a reader depends on.
     pub def sources(): List[Source] =
-        Source.Usgs3dep :: Source.IgnLidarHd :: Source.IcgcLidar2m :: Source.LombardiaDtm5 :: Source.GsiDem :: Source.WalloniaMnt :: Source.EmiliaRomagnaDtm :: Source.PmspLidar2017 :: Nil
+        Source.Usgs3dep :: Source.IgnLidarHd :: Source.IcgcLidar2m :: Source.LombardiaDtm5 :: Source.GsiDem :: Source.GsiTiles :: Source.WalloniaMnt :: Source.EmiliaRomagnaDtm :: Source.PmspLidar2017 :: Nil
 
     /// The source a kept dataset was sampled from, known by its service.
     pub def sourceOf(dataset: Dataset): Option[Source] =
@@ -98,6 +99,14 @@ pub mod Elevation {
             attribution = Some("出典：「標高API」（国土地理院）（https://maps.gsi.go.jp/development/elevation_s.html）、PDL1.0（https://www.digital.go.jp/resources/open_data/public_data_license_v1.0）。circuit-maps-3d が加工して作成"),
             datum       = "Tokyo Bay mean sea level",
             service     = Elevation.Gsi.service()
+        }
+        // The same models as `GsiDem`, read off their tiles rather than asked of the API.
+        case Source.GsiTiles => {
+            name        = "GSI elevation tiles (© 国土地理院)",
+            license     = "PDL1.0 (CC BY 4.0 compatible)",
+            attribution = Some("出典：「地理院タイル（標高タイル）」（国土地理院）（https://maps.gsi.go.jp/development/ichiran.html）、PDL1.0（https://www.digital.go.jp/resources/open_data/public_data_license_v1.0）。circuit-maps-3d が加工して作成"),
+            datum       = "Tokyo Bay mean sea level",
+            service     = Elevation.GsiTiles.service()
         }
         case Source.WalloniaMnt => {
             name        = "Relief de la Wallonie, MNT 2021-2022 (© SPW)",
@@ -362,8 +371,8 @@ pub mod Elevation {
             |> Result.map(all -> List.filterMap(at -> Map.get(keyOf(at), all), places))
 
     /// The places asked for between two keepings: a request's worth of a source that takes
-    /// many at once, a minute's of one that takes one, and all of São Paulo's, whose tiles
-    /// are read through once however many places stand on them. São Paulo also checkpoints
+    /// many at once, a minute's of one that takes one, and all of São Paulo's and of GSI's
+    /// tiles, which are read through once however many places stand on them. São Paulo also checkpoints
     /// inside that single step, after each place.
     def stepOf(source: Source): Int32 = match source {
         case Source.Usgs3dep         => Elevation.ArcGis.batch()
@@ -372,15 +381,17 @@ pub mod Elevation {
         case Source.IgnLidarHd       => Elevation.Geopf.batch()
         case Source.IcgcLidar2m      => 40
         case Source.GsiDem           => 40
+        case Source.GsiTiles         => Int32.maxValue()
         case Source.WalloniaMnt      => Elevation.Wallonie.batch()
         case Source.PmspLidar2017    => Int32.maxValue()
     }
 
-    /// How many places one request of `source` can carry. `None` is São Paulo's
-    /// tile-based source, whose request count depends on its tiles rather than on a
-    /// fixed number of places.
+    /// How many places one request of `source` can carry. `None` is a source read by the
+    /// tile, São Paulo's and GSI's, whose request count depends on where the places stand
+    /// rather than on how many there are.
     pub def requestSize(source: Source): Option[Int32] = match source {
         case Source.PmspLidar2017    => None
+        case Source.GsiTiles         => None
         case Source.Usgs3dep         => Some(Elevation.ArcGis.batch())
         case Source.LombardiaDtm5    => Some(Elevation.ArcGis.batch())
         case Source.EmiliaRomagnaDtm => Some(Elevation.ArcGis.batch())
@@ -398,6 +409,13 @@ pub mod Elevation {
         else
             requestSize(source) |> Option.map(size -> ceilDiv(count, size))
 
+    /// The requests a fresh sample of `places` needs, before retries: `requestEstimate`'s,
+    /// or for GSI's tiles, which the places themselves name, the most it can take.
+    pub def requestsFor(source: Source, places: List[Place]): Option[Int32] = match source {
+        case Source.GsiTiles => Some(Elevation.GsiTiles.requestsAtMost(places))
+        case _               => requestEstimate(source, List.length(places))
+    }
+
     def ceilDiv(count: Int32, size: Int32): Int32 =
         let quotient = count / size;
         if (Int32.remainder(count, size) == 0) quotient else quotient + 1
@@ -411,6 +429,7 @@ pub mod Elevation {
             case Source.IgnLidarHd       => Elevation.Geopf.samplePartial(places)
             case Source.IcgcLidar2m      => Elevation.Icgc.samplePartial(places)
             case Source.GsiDem           => Elevation.Gsi.samplePartial(places)
+            case Source.GsiTiles         => Elevation.GsiTiles.samplePartial(places)
             case Source.WalloniaMnt      => Elevation.Wallonie.samplePartial(places)
             case Source.EmiliaRomagnaDtm => Elevation.ArcGis.samplePartial(datasetOf(source)#service, "RER DTM 2022", places)
             case Source.PmspLidar2017    => Elevation.Pmsp.samplePartial(places)
@@ -454,9 +473,18 @@ pub mod Elevation {
     pub def sentHolding(request: Net.HttpRequest.HttpRequest, who: String, holding: String): Result[String, String] \ { IO, Net.Https.Https } =
         retried(() -> Service.sendHolding(request, who, holding), 1)
 
-    def retried(asking: Unit -> Result[Service.Failure, String] \ { IO, Net.Https.Https }, attempt: Int32): Result[String, String] \ { IO, Net.Https.Https } =
+    /// The same, of a file store asked for one picture: nothing where it holds none at that
+    /// address, which a 404 says and is no failure.
+    pub def sentPng(request: Net.HttpRequest.HttpRequest, who: String): Result[String, Option[Vector[Int8]]] \ { IO, Net.Https.Https } =
+        retried(() -> match Service.sendPng(request, who) {
+            case Ok(bytes)                                      => Ok(Some(bytes))
+            case Err(failure) if failure#status == Some(404)    => Ok(None)
+            case Err(failure)                                   => Err(failure)
+        }, 1)
+
+    def retried(asking: Unit -> Result[Service.Failure, a] \ { IO, Net.Https.Https }, attempt: Int32): Result[String, a] \ { IO, Net.Https.Https } =
         match asking() {
-            case Ok(text) => Ok(text)
+            case Ok(answer) => Ok(answer)
             case Err(failure) =>
                 match waitBefore(failure, attempt) {
                     case None => Err(failure#problem)

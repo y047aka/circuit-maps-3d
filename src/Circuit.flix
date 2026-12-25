@@ -112,11 +112,22 @@ pub mod Circuit {
         // Where the heights of the surveyed places are asked, if anywhere: a source
         // covers its own country, so each circuit names the one that covers it.
         elevation = Option[Elevation.Source],
+        // Where the surroundings' heights are asked, where that is another source than the
+        // lap's: their places are ten times as many, and a service that answers one place
+        // per request is too slow, and too heavily leaned on, for them.
+        surroundingsElevation = Option[Elevation.Source],
         // The geometry file, from the directory the command was asked from.
         file     = String,
         // The prose the geometry file documents its survey with.
         survey   = String
     }
+
+    /// The source the surroundings' heights are asked of: the lap's, unless another is named.
+    pub def surroundingsSource(circuit: Circuit): Option[Elevation.Source] =
+        match circuit#surroundingsElevation {
+            case Some(source) => Some(source)
+            case None         => circuit#elevation
+        }
 
     /// How far a relation's node may stand from the published line and still be it: the
     /// relation tags the line itself, so the distance allowed is the map's own crosshair.
@@ -144,6 +155,7 @@ pub mod Circuit {
         timedFrom = "start-finish",
         timingLine = None,
         elevation = Some(Elevation.Source.IgnLidarHd),
+        surroundingsElevation = None,
         file     = "geometry/le_mans.geojson",
         survey   = "The Circuit de la Sarthe"
     }
@@ -162,6 +174,7 @@ pub mod Circuit {
         timedFrom = "finish",
         timingLine = Some({place = {lon = -97.6422583, lat = 30.1335278}, within = Some(10.0)}),
         elevation = Some(Elevation.Source.Usgs3dep),
+        surroundingsElevation = None,
         file   = "geometry/cota.geojson",
         survey = "The Circuit of the Americas"
     }
@@ -190,6 +203,7 @@ pub mod Circuit {
         timedFrom = "finish",
         timingLine = Some({place = {lon = 2.262122, lat = 41.571101}, within = Some(25.0)}),
         elevation = Some(Elevation.Source.IcgcLidar2m),
+        surroundingsElevation = None,
         file   = "geometry/barcelona.geojson",
         survey = "The Circuit de Barcelona-Catalunya"
     }
@@ -212,6 +226,7 @@ pub mod Circuit {
         timedFrom = "",
         timingLine = Some({place = {lon = 9.280768, lat = 45.616101}, within = Some(25.0)}),
         elevation = Some(Elevation.Source.LombardiaDtm5),
+        surroundingsElevation = None,
         file   = "geometry/monza.geojson",
         survey = "The Autodromo Nazionale di Monza"
     }
@@ -238,6 +253,7 @@ pub mod Circuit {
         timedFrom = "",
         timingLine = Some({place = {lon = 138.926737, lat = 35.371955}, within = Some(25.0)}),
         elevation = Some(Elevation.Source.GsiDem),
+        surroundingsElevation = None,
         file   = "geometry/fuji.geojson",
         survey = "The Fuji Speedway"
     }
@@ -268,6 +284,7 @@ pub mod Circuit {
         timedFrom = "",
         timingLine = Some({place = {lon = 5.9660150, lat = 50.4431125}, within = Some(10.0)}),
         elevation = Some(Elevation.Source.WalloniaMnt),
+        surroundingsElevation = None,
         file   = "geometry/spa.geojson",
         survey = "The Circuit de Spa-Francorchamps"
     }
@@ -293,6 +310,7 @@ pub mod Circuit {
         timedFrom = "finish",
         timingLine = Some({place = {lon = -46.7001274, lat = -23.7032239}, within = Some(10.0)}),
         elevation = Some(Elevation.Source.PmspLidar2017),
+        surroundingsElevation = None,
         file   = "geometry/sao_paulo.geojson",
         survey = "The Autódromo José Carlos Pace"
     }
@@ -332,6 +350,7 @@ pub mod Circuit {
         timedFrom = "",
         timingLine = Some({place = {lon = 11.7168418, lat = 44.3440472}, within = Some(25.0)}),
         elevation = Some(Elevation.Source.EmiliaRomagnaDtm),
+        surroundingsElevation = None,
         file   = "geometry/imola.geojson",
         survey = "The Autodromo Internazionale Enzo e Dino Ferrari"
     }
@@ -359,6 +378,9 @@ pub mod Circuit {
     /// where prefectural road 643 (三行庄野線, way `34096664`, `tunnel=yes`) passes under
     /// the lap and the model reads it six metres down for some 25 m. The place is where
     /// that road crosses the lap's line; the lap's own way, `183391642`, tags no tunnel.
+    ///
+    /// Its surroundings are read off GSI's tiles, a few dozen requests where the elevation
+    /// API the lap was sampled from takes 11,320.
     def suzuka(): Circuit = {
         relation = Some(284570i64),
         box      = None,
@@ -369,6 +391,7 @@ pub mod Circuit {
         timedFrom = "",
         timingLine = Some({place = {lon = 136.538549, lat = 34.845075}, within = Some(25.0)}),
         elevation = Some(Elevation.Source.GsiDem),
+        surroundingsElevation = Some(Elevation.Source.GsiTiles),
         file   = "geometry/suzuka.geojson",
         survey = "The Suzuka Circuit"
     }

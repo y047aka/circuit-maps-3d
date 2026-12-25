@@ -163,6 +163,16 @@ pub mod Service {
             else Err("${asked} answered with something that holds no ${holding}")
         )
 
+    /// One request sent to a service that answers in PNG, and its bytes kept only where they
+    /// open as one, which a proxy's HTML page does not.
+    pub def sendPng(request: HttpRequest, asked: String): Result[Failure, Vector[Int8]] \ { IO, Https } =
+        match Https.send(request) {
+            case Err(error)   => Err({status = None, after = None, problem = worded(error)})
+            case Ok(response) => answeredIn(response, asked, Net.HttpResponse.bodyBytes, bytes ->
+                if (Vector.take(4, bytes) == Vector#{-119i8, 80i8, 78i8, 71i8}) Ok(bytes)
+                else Err("${asked} answered with something that is no PNG"))
+        }
+
     def sendFor(request: HttpRequest, asked: String, read: String -> Result[String, String]): Result[Failure, String] \ { IO, Https } =
         match Https.send(request) {
             case Err(error)   => Err({status = None, after = None, problem = worded(error)})
@@ -174,11 +184,15 @@ pub mod Service {
     /// and text that is no JSON — and only the first of them is in the status: a service
     /// behind a proxy answers a request it let time out as 200 with an HTML page.
     def answered(response: HttpResponse, asked: String, read: String -> Result[String, String]): Result[Failure, String] \ IO =
+        answeredIn(response, asked, Net.HttpResponse.body, read)
+
+    /// The same reading of a body taken as `taken` takes it: as text, or as its bytes.
+    def answeredIn(response: HttpResponse, asked: String, taken: HttpResponse -> b, read: b -> Result[String, a]): Result[Failure, a] \ IO =
         let status = Net.HttpResponse.status(response);
         if (not Net.HttpResponse.isSuccess(response))
             Err({status = Some(status), after = retryAfter(Net.HttpResponse.headers(response)), problem = "${asked} answered ${status}"})
         else
-            read(Net.HttpResponse.body(response)) |> Result.mapErr(problem -> {status = None, after = None, problem = problem})
+            read(taken(response)) |> Result.mapErr(problem -> {status = None, after = None, problem = problem})
 
     /// The seconds a `Retry-After` names. Both delay-seconds and an RFC 1123 HTTP-date
     /// are accepted; a date is rounded up so the next request is not sent before the named time.

@@ -163,4 +163,11 @@ pub mod TestCircuit {
         let past = "\"intermediate1\": {\"metres\": 1900.70}, \"intermediate2\": {\"metres\": 13700.0}";
         Assert.assertTrue(Result.isErr(Circuit.figuresOf(record(swapped))));
         Assert.assertTrue(Result.isErr(Circuit.figuresOf(record(past))))
+
+    @Test
+    def testTheSurroundingsAreReadOffTheLapsSourceUnlessAnotherIsNamed(): Unit \ Assert =
+        let named = word -> Circuit.byWord(word) |> Option.flatMap(Circuit.surroundingsSource);
+        Assert.assertTrue(named("suzuka") == Some(Elevation.Source.GsiTiles));
+        Assert.assertTrue(named("fuji") == Some(Elevation.Source.GsiDem));
+        Assert.assertTrue(named("spa") == Some(Elevation.Source.WalloniaMnt))
 }
