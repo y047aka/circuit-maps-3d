@@ -299,7 +299,7 @@ pub mod Regenerate {
         }
 
     def writing(circuit: Circuit, written: String, source: String): Result[String, Verdict] \ { IO, Console } =
-        match Cli.Errors.writeFile(circuit#file, written) {
+        match Cli.Errors.writeFileAtomic(circuit#file, written) {
             case Err(problem) => Err("${problem}")
             case Ok(_) =>
                 Console.println("${circuit#word}: geometry written from ${source}");

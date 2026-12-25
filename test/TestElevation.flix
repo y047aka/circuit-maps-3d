@@ -382,6 +382,11 @@ pub mod TestElevation {
         }
 
     @Test
+    def testANonFiniteKeptHeightIsRefused(): Unit \ Assert =
+        let text = "{\"source\": \"s\", \"license\": \"l\", \"datum\": \"d\", \"service\": \"u\", \"samples\": [{\"lon\":0,\"lat\":0,\"metres\":1e999}]}";
+        Assert.assertTrue(refused("finite", Elevation.read(text)))
+
+    @Test
     def testASampleMissingItsHeightIsRefusedNotSkipped(): Unit \ Assert =
         let text = "{\"source\": \"s\", \"license\": \"l\", \"datum\": \"d\", \"service\": \"u\", \"samples\": [\n{\"lon\":-97.64,\"lat\":30.13}\n]}";
         Assert.assertTrue(refused("sample 1 is not a place and a height", Elevation.read(text)));

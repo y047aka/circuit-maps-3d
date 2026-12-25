@@ -2,7 +2,9 @@
 /// GeoJSON FeatureCollection whose profile is README's "The surroundings profile";
 /// `read` refuses what it forbids. The optional collection `elevation` and per-feature
 /// `elevation_m` arrays are read together, so a heighted file cannot silently lose its
-/// provenance or carry a height array out of step with its positions.
+/// provenance or carry a height array out of step with its positions. The reading also
+/// refuses non-finite heights, areas without one repeated representative height, and
+/// heighted road segments beyond the survey's spacing plus its rounding tolerance.
 ///
 /// Each area and each road is one line of the file, so a refreshed survey reads in
 /// review as the ways that moved.
@@ -175,9 +177,51 @@ pub mod Surroundings.File {
                 if (Vector.length(items) != expected)
                     Err("its elevation_m holds ${Vector.length(items)} heights for ${expected} positions")
                 else
-                    let read = each -> Geometry.number(each) |> Option.toOk("its elevation_m holds a non-number");
+                    let read = each ->
+                        Geometry.number(each)
+                            |> Option.toOk("its elevation_m holds a non-number")
+                            |> Result.flatMap(value ->
+                                if (Geometry.finite(value))
+                                    Ok(value)
+                                else
+                                    Err("its elevation_m holds a non-finite height"));
                     Vector.toList(items) |> Result.traverse(read) |> Result.map(values -> Some(values))
             case Some(_) => Err("its elevation_m is no array")
+        }
+
+    /// An area's heights are one representative ground sample repeated at every ring
+    /// position. A file that varies them has a different profile from the one written
+    /// by `Surroundings.Height`.
+    def areaHeightsAgree(elevation: Option[List[Float64]]): Result[String, Unit] =
+        match elevation {
+            case None => Ok(())
+            case Some(values) =>
+                match values {
+                    case Nil => Ok(())
+                    case first :: rest =>
+                        if (List.forAll(each -> each == first, rest))
+                            Ok(())
+                        else
+                            Err("its area elevation_m is not one representative height repeated at every vertex")
+                }
+        }
+
+    /// Heighted roads are walked at the survey's spacing. The quarter-metre allowance
+    /// is the survey's own tolerance and covers sixth-decimal coordinate rounding; a
+    /// height-less road keeps its original, undensified geometry and is not held to it.
+    def roadSpacingAgree(line: List[Place], elevation: Option[List[Float64]]): Result[String, Unit] =
+        match elevation {
+            case None => Ok(())
+            case Some(_) =>
+                let limit = Survey.spacing() + Survey.tolerance();
+                let tooLong = List.exists(
+                    pair -> Geodesy.apart(fst(pair), snd(pair)) > limit,
+                    List.zip(line, List.drop(1, line))
+                );
+                if (tooLong)
+                    Err("its road has a gap over ${Util.Format.fixed(2, limit)} m between heighted positions")
+                else
+                    Ok(())
         }
 
     def heightsAgree(height: Option[Elevation.Dataset], split: (List[Area], List[Road])): Result[String, Unit] =
@@ -226,14 +270,16 @@ pub mod Surroundings.File {
                         forM(
                             kind   <- kindOf(props, Surroundings.Lay.areaKinds());
                             ring   <- ringOf(Vector.toList(rings));
-                            heights <- heightsAt(props, List.length(ring))
+                            heights <- heightsAt(props, List.length(ring));
+                            _      <- areaHeightsAgree(heights)
                         ) yield Drawn.AnArea({kind = kind, ring = ring, elevation = heights})
                     case (Some("LineString"), Some(Json.JArray(positions))) =>
                         forM(
                             kind   <- kindOf(props, Surroundings.Lay.lineKinds());
                             line   <- Geometry.places("line", Vector.toList(positions));
                             _      <- if (List.length(line) < 2) Err("its line holds fewer than two points") else Ok(());
-                            heights <- heightsAt(props, List.length(line))
+                            heights <- heightsAt(props, List.length(line));
+                            _      <- roadSpacingAgree(line, heights)
                         ) yield Drawn.ARoad({kind = kind, line = line, elevation = heights})
                     case (Some(other), _) => Err("its geometry is a ${other}, neither a Polygon nor a LineString")
                     case (None, _)        => Err("its geometry names no type")

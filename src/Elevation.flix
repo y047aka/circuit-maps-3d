@@ -245,8 +245,9 @@ pub mod Elevation {
         let n = Geometry.Write.number;
         "{\"lon\":${n(sample#place#lon)},\"lat\":${n(sample#place#lat)},\"metres\":${n(sample#metres)},\"resolution_m\":${n(sample#resolution)}}"
 
-    /// The kept file, read. Every sample needs its degrees and its height; a sample
-    /// missing either is a file edited by hand, and is refused rather than skipped.
+    /// The kept file, read. Every sample needs its degrees and a finite height; a sample
+    /// missing either, or carrying a non-finite height, is a file edited by hand, and is
+    /// refused rather than skipped.
     pub def read(text: String): Result[String, Kept] =
         match Util.Json.parse(text) {
             case Err(problem) => Err("the kept elevation is no JSON: ${problem}")
@@ -281,7 +282,11 @@ pub mod Elevation {
             case Json.JObject(members) =>
                 let number = key -> Map.get(key, members) |> Option.flatMap(Geometry.number);
                 match (number("lon"), number("lat"), number("metres")) {
-                    case (Some(lon), Some(lat), Some(metres)) => Ok({place = {lon = lon, lat = lat}, metres = metres, resolution = number("resolution_m") |> Option.getWithDefault(0.0)})
+                    case (Some(lon), Some(lat), Some(metres)) =>
+                        if (Geometry.finite(metres))
+                            Ok({place = {lon = lon, lat = lat}, metres = metres, resolution = number("resolution_m") |> Option.getWithDefault(0.0)})
+                        else
+                            Err("the kept elevation's sample ${at} is not a finite height")
                     case _ => Err("the kept elevation's sample ${at} is not a place and a height")
                 }
             case _ => Err("the kept elevation's sample ${at} is not a place and a height")

@@ -469,6 +469,8 @@ pub mod Surroundings.Height {
                 )
         }
 
+    /// Both the cache and the published GeoJSON are replaced by atomic rename when
+    /// `write` is set, so a failed write cannot expose a partially written file.
     def finish(circuit: Circuit, laid: Surroundings, dataset: Elevation.Dataset, samples: List[Elevation.Sample], write: Bool): Result[String, String] \ IO =
         let kept = keptOf(dataset, samples);
         let current = currentSamples(laid, kept);
@@ -479,7 +481,7 @@ pub mod Surroundings.Height {
             if (write)
                 forM(
                     _ <- keep(circuit, dataset, current);
-                    _ <- Cli.Errors.writeFile(at, text) |> Result.mapErr(problem -> "${problem}")
+                    _ <- Cli.Errors.writeFileAtomic(at, text) |> Result.mapErr(problem -> "${problem}")
                 ) yield "${circuit#word}: ${count} surroundings heights written at ${at}"
             else
                 Ok("${circuit#word}: ${count} surroundings heights ready at ${at} — `--write` lays them")

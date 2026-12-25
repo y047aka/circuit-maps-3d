@@ -217,6 +217,17 @@ pub mod TestSurroundings {
         "{'type': 'FeatureCollection', 'attribution': '© OpenStreetMap contributors', 'license': 'ODbL',"
             + " 'extent': {'south': 1, 'west': 2, 'north': 3, 'east': 4}, 'features': [${features}]}"
 
+    def heightedWhole(features: String): String =
+        "{'type': 'FeatureCollection', 'attribution': '© OpenStreetMap contributors', 'license': 'ODbL',"
+            + " 'elevation': {'source': 'test', 'license': 'CC0', 'datum': 'test', 'service': 'https://example.org'},"
+            + " 'extent': {'south': 1, 'west': 2, 'north': 3, 'east': 4}, 'features': [${features}]}"
+
+    def heightedArea(kind: String, ring: String, heights: String): String =
+        "{'type': 'Feature', 'properties': {'kind': '${kind}', 'elevation_m': [${heights}]}, 'geometry': {'type': 'Polygon', 'coordinates': [${ring}]}}"
+
+    def heightedRoad(kind: String, line: String, heights: String): String =
+        "{'type': 'Feature', 'properties': {'kind': '${kind}', 'elevation_m': [${heights}]}, 'geometry': {'type': 'LineString', 'coordinates': ${line}}}"
+
     /// What the profile forbids is refused, naming what: a kind no consumer knows, a road
     /// of one point, a ring that does not close or runs clockwise, areas out of their
     /// drawing order, a road before an area, a file without its attribution.
@@ -233,6 +244,23 @@ pub mod TestSurroundings {
         Assert.assertTrue(String.contains({substr = "features item 2 is wider"}, refusal(whole("${area("building", small)}, ${area("parking", wide)}"))));
         Assert.assertTrue(String.contains({substr = "features item 1 is a road standing before an area"}, refusal(whole("${road("minor", "[[0,0],[1,1]]")}, ${area("building", small)}"))));
         Assert.assertTrue(String.contains({substr = "carries no attribution"}, refusal("{'type': 'FeatureCollection', 'license': 'ODbL', 'features': []}")))
+
+    @Test
+    def testHeightedProfileRefusesNonRepresentativeAreasAndLongRoads(): Unit \ Assert =
+        let small = "[[0,0],[1,0],[1,1],[0,0]]";
+        let varying = heightedWhole(heightedArea("building", small, "100,100,100,101"));
+        Assert.assertTrue(String.contains({substr = "representative height"}, refusal(varying)));
+        let longRoad = heightedWhole(heightedRoad("major", "[[0,0],[1,1]]", "100,100"));
+        Assert.assertTrue(String.contains({substr = "gap over 10.25 m"}, refusal(longRoad)));
+        let shortRoad = heightedWhole(heightedRoad("major", "[[0,0],[0.000067,0]]", "100,100"));
+        Assert.assertTrue(refusal(shortRoad) == "");
+        Assert.assertTrue(refusal(whole(road("major", "[[0,0],[1,1]]"))) == "")
+
+    @Test
+    def testNonFiniteHeightsAreRefused(): Unit \ Assert =
+        let small = "[[0,0],[1,0],[1,1],[0,0]]";
+        let overflow = heightedWhole(heightedArea("building", small, "100,100,100,1e999"));
+        Assert.assertTrue(String.contains({substr = "non-finite"}, refusal(overflow)))
 
     // ---------------------------------------------------------------- ground heights
 

@@ -1435,7 +1435,7 @@ pub mod Survey {
             }
 
     def laidDown(asked: Request, written: String): Outcome \ IO =
-        match Cli.Errors.writeFile(asked#circuit#file, written) {
+        match Cli.Errors.writeFileAtomic(asked#circuit#file, written) {
             case Err(problem) => Outcome.Failed("${problem}")
             case Ok(_)        => Outcome.Done("${asked#circuit#word}: geometry written from ${asked#answer}" :: Nil)
         }

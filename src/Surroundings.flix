@@ -339,7 +339,7 @@ pub mod Surroundings {
     def landed(asked: Request, circuit: Circuit, written: String, laid: Surroundings): Result[CliError, (Bool, List[String])] \ IO =
         let at = Circuit.surroundingsOf(circuit);
         if (asked#write)
-            Cli.Errors.writeFile(at, written)
+            Cli.Errors.writeFileAtomic(at, written)
                 |> Result.map(_ -> (true, "${circuit#word}: ${counted(laid)}, written at ${at}" :: Nil))
         else
             match Util.Files.exists(at) {

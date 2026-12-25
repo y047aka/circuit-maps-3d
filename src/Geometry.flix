@@ -12,6 +12,8 @@
 /// it is this repository's.
 pub mod Geometry {
 
+    import java.lang.{Double => JDouble}
+
     use Geodesy.Place
     use Util.Json.Json
 
@@ -266,6 +268,11 @@ pub mod Geometry {
             case Json.JNumber(spelled) => Float64.fromString(BigDecimal.toPlainString(spelled))
             case _                     => None
         }
+
+    /// Whether a number is a finite IEEE double. JSON has no NaN or infinity literal,
+    /// but an exponent can overflow to one while it is being read.
+    pub def finite(value: Float64): Bool =
+        JDouble.isFinite(value)
 
     /// The numbers a file carries under one key: `Ok(None)` where it carries no such
     /// key, and an `Err` naming the entry where the key holds something that is not a
