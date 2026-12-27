@@ -43,6 +43,45 @@ pub mod Elevation.ArcGis {
         };
         go(Elevation.batches(batch(), places), Nil)
 
+    /// The same round a circuit whose model stops short of its surroundings: a place it holds
+    /// no height at is told and passed (`samplesAround`). `anchor` is a place it does hold
+    /// one at, asked along with every batch.
+    pub def sampleAround(service: String, who: String, anchor: Place, places: List[Place]): Elevation.SampleBatch \ { IO, Https } =
+        let told = (kept, without, problem) -> {samples = List.reverse(kept), without = without, problem = problem};
+        def go(steps, kept, without) = match steps {
+            case Nil => told(kept, without, None)
+            case some :: more =>
+                match Elevation.sent(request(service, List.append(some, anchor :: Nil)), who) {
+                    case Err(problem) => told(kept, without, Some(problem))
+                    case Ok(text) =>
+                        let answer = samplesAround(who, anchor, some, text);
+                        let now = List.append(List.reverse(answer#samples), kept);
+                        let none = List.append(without, answer#without);
+                        match answer#problem {
+                            case Some(problem) => told(now, none, Some(problem))
+                            case None          => go(more, now, none)
+                        }
+                }
+        };
+        go(Elevation.batches(batch(), places), Nil, Nil)
+
+    /// A batch asked with `anchor` after its places. The service leaves a place outside its
+    /// model out of the answer without a word, and refuses a request with no place inside it
+    /// as malformed, so an answer says a place has no height only where it holds the
+    /// anchor's; one without it is a failure, and says nothing of any place.
+    pub def samplesAround(who: String, anchor: Place, places: List[Place], text: String): Elevation.SampleBatch =
+        let answer = samplesPartial(who, List.append(places, anchor :: Nil), text);
+        let answered = answer#samples |> List.map(each -> Elevation.keyOf(each#place)) |> List.toSet;
+        let asked = places |> List.map(Elevation.keyOf) |> List.toSet;
+        if (Set.memberOf(Elevation.keyOf(anchor), answered))
+            {
+                samples = List.filter(each -> Set.memberOf(Elevation.keyOf(each#place), asked), answer#samples),
+                without = List.filter(at -> not Set.memberOf(Elevation.keyOf(at), answered), places),
+                problem = None
+            }
+        else
+            Elevation.sampleFailure(Option.getWithDefault("${who} answered nothing", answer#problem), Nil)
+
     def request(service: String, places: List[Place]): HttpRequest =
         HttpRequest.postWith("${service}/getSamples", form(places))
             |> HttpRequest.withHeader("Content-Type", "application/x-www-form-urlencoded")

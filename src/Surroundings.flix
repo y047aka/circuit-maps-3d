@@ -378,7 +378,12 @@ pub mod Surroundings {
         };
         let height = match laid#elevation {
             case None          => ""
-            case Some(_)       => ", with ground heights"
+            case Some(_) =>
+                let all = List.map(one -> one#elevation, laid#areas) ++ List.map(one -> one#elevation, laid#lines);
+                match List.count(Option.isEmpty, all) {
+                    case 0    => ", with ground heights"
+                    case none => ", with ground heights but on ${none} of them"
+                }
         };
         "${List.length(laid#areas)} areas and ${List.length(laid#lines)} roads${height}${stamp}"
 }

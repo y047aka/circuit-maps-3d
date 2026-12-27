@@ -15,6 +15,7 @@ pub mod Elevation.Check {
     use Cli.Args.ArgsError
     use Cli.Args.Outcome
     use Elevation.Sample
+    use Geodesy.Place
     use Sys.Console
     use Time.Clock
     use Util.GetOpt.ArgDescr
@@ -84,7 +85,7 @@ pub mod Elevation.Check {
     // ---------------------------------------------------------------- the comparing
 
     /// One in `every` of the samples, the first among them.
-    pub def thinned(every: Int32, samples: List[Sample]): List[Sample] =
+    pub def thinned(every: Int32, samples: List[a]): List[a] =
         List.zip(List.range(0, List.length(samples)), samples)
             |> List.filterMap(pair -> match pair {
                 case (at, sample) => if (Int32.remainder(at, every) == 0) Some(sample) else None
@@ -108,6 +109,17 @@ pub mod Elevation.Check {
             case Some((each, metres)) =>
                 Err("${what}: ${List.length(differing)} of ${List.length(kept)} heights asked again are not as kept, the widest at ${Elevation.keyOf(each#place)}: ${each#metres} m kept, ${metres} m now")
         }
+
+    /// The verdict on the places kept as ones the source holds no height at: whether the
+    /// source leaves out the same ones still. `line` is what the heights came to.
+    pub def outline(what: String, line: String, kept: List[Place], now: List[Place]): Result[String, String] =
+        let keys = places -> places |> List.map(Elevation.keyOf) |> List.toSet;
+        if (keys(kept) != keys(now))
+            Err("${what}: ${Set.size(Set.difference(keys(kept), keys(now)))} places kept as without a height have one now, and ${Set.size(Set.difference(keys(now), keys(kept)))} kept with one have none")
+        else if (List.isEmpty(kept))
+            Ok(line)
+        else
+            Ok("${line}, and ${List.length(kept)} places still without one")
 
     // ---------------------------------------------------------------- the asking
 
@@ -149,9 +161,11 @@ pub mod Elevation.Check {
                             Ok(Some(Err("${named}: kept of ${kept#dataset#service}, which is not the source it is asked of now")))
                         else {
                             let some = thinned(asked#every, kept#samples);
-                            Elevation.gatheredForSource(source, List.map(each -> each#place, some), Nil, _ -> checked_ecast(Ok(())))
+                            let none = thinned(asked#every, kept#without);
+                            let places = List.append(List.map(each -> each#place, some), none);
+                            Elevation.gatheredAroundForSource(source, places, {samples = Nil, without = Nil}, _ -> checked_ecast(Ok(())))
                                 |> Result.mapErr(problem -> "${named}: ${problem}")
-                                |> Result.map(now -> Some(verdict(named, some, now)))
+                                |> Result.map(now -> Some(verdict(named, some, now#samples) |> Result.flatMap(line -> outline(named, line, none, now#without))))
                         }
                 }
         }

@@ -285,6 +285,7 @@ pub mod TestSurroundings {
         {
             dataset = dataset(),
             samples = samples,
+            without = Nil,
             heights = samples |> List.map(each -> (Elevation.keyOf(each#place), each#metres)) |> List.toMap
         }
 
@@ -388,6 +389,48 @@ pub mod TestSurroundings {
                                 }
                         }
                 }
+        }
+
+    @Test
+    def testARoadIsCutWhereItsHeightsBeginAndEnd(): Unit \ Assert =
+        let at = (i, height) -> ({lon = Int32.toFloat64(i), lat = 0.0}, height);
+        let cut = walked -> Surroundings.Height.stretches("minor", walked)
+            |> List.map(road -> (List.map(place -> Float64.truncateToInt32(place#lon), road#line), road#elevation));
+        let high = Some(5.0);
+        Assert.assertTrue(cut(at(0, high) :: at(1, high) :: at(2, None) :: at(3, high) :: at(4, high) :: Nil) ==
+            (0 :: 1 :: Nil, Some(5.0 :: 5.0 :: Nil)) :: (1 :: 2 :: 3 :: Nil, None) :: (3 :: 4 :: Nil, Some(5.0 :: 5.0 :: Nil)) :: Nil);
+        // A height alone between two places without one is on no segment that has two.
+        Assert.assertTrue(cut(at(0, None) :: at(1, high) :: at(2, None) :: Nil) == (0 :: 1 :: 2 :: Nil, None) :: Nil);
+        Assert.assertTrue(cut(at(0, high) :: at(1, high) :: Nil) == (0 :: 1 :: Nil, Some(5.0 :: 5.0 :: Nil)) :: Nil)
+
+    /// Where the source holds no height the file says none, it lays again to the same
+    /// bytes, and a place that was never asked for is still refused.
+    @Test
+    def testSurroundingsAreLaidWithoutTheHeightsTheSourceLeavesOut(): Unit \ Assert =
+        let laid = heightInput();
+        let whole = keptFor(laid);
+        // The area's place and the road's last, of the five there are.
+        let gone = List.append(List.take(1, whole#samples), List.drop(4, whole#samples)) |> List.map(each -> each#place);
+        let left = List.take(3, List.drop(1, whole#samples));
+        let kept = without -> {samples = left, without = without, heights = left |> List.map(each -> (Elevation.keyOf(each#place), each#metres)) |> List.toMap | whole};
+        match Circuit.byWord("imola") {
+            case None => Assert.fail("imola is not configured")
+            case Some(circuit) =>
+                match Surroundings.Height.apply(circuit, laid, kept(gone)) {
+                    case Err(problem) => Assert.assertTrueWithMsg(false, problem)
+                    case Ok(heighted) =>
+                        Assert.assertTrue(List.forAll(area -> Option.isEmpty(area#elevation), heighted#areas));
+                        Assert.assertTrue(List.map(road -> (List.length(road#line), Option.isEmpty(road#elevation)), heighted#lines) == (3, false) :: (2, true) :: Nil);
+                        let text = Surroundings.File.file(heighted);
+                        match Surroundings.File.read("partly", text) |> Result.flatMap(read -> Surroundings.Height.apply(circuit, read, kept(gone))) {
+                            case Err(problem) => Assert.assertTrueWithMsg(false, problem)
+                            case Ok(again)    => Assert.assertTrue(Surroundings.File.file(again) == text)
+                        }
+                };
+                Assert.assertTrue(match Surroundings.Height.apply(circuit, laid, kept(Nil)) {
+                    case Ok(_)        => false
+                    case Err(problem) => String.contains({substr = "holds no height for"}, problem)
+                })
         }
 
     @Test

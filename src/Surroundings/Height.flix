@@ -53,6 +53,14 @@ pub mod Surroundings.Height {
             case None    => roadPlaces(road#line)
         }
 
+    /// A road of `laid` as it is walked. Where the collection carries heights every line has
+    /// been walked already, one the source holds no height along included.
+    def walkedIn(laid: Surroundings, road: Road): List[Place] =
+        match laid#elevation {
+            case Some(_) => clean(road#line)
+            case None    => roadPlacesOf(road)
+        }
+
     def clean(places: List[Place]): List[Place] =
         places
             |> List.foldLeft((kept, at) -> match kept {
@@ -65,53 +73,78 @@ pub mod Surroundings.Height {
     /// `distinctPlaces` makes shared vertices and shared road/area samples cost one request.
     pub def places(laid: Surroundings): List[Place] =
         let areas = List.filterMap(representative, laid#areas);
-        let roads = List.flatMap(road -> roadPlacesOf(road), laid#lines);
+        let roads = List.flatMap(road -> walkedIn(laid, road), laid#lines);
         Elevation.distinctPlaces(List.append(areas, roads))
 
     /// Lay the kept samples over a surroundings reading. Areas retain their rings and
     /// repeat their representative height; roads replace their line with the walked line
-    /// and carry one height per position. A missing sample is an error, never a zero.
+    /// and carry one height per position. A place that was never asked for is an error, never
+    /// a zero; one the source holds no height at leaves its area, or its stretch of the
+    /// road, without heights.
     pub def apply(circuit: Circuit, laid: Surroundings, kept: Elevation.Kept): Result[String, Surroundings] =
+        let none = kept#without |> List.map(Elevation.keyOf) |> List.toSet;
         forM(
-            areas <- laid#areas |> Result.traverse(area -> areaWithHeight(circuit, kept, area));
-            roads <- laid#lines |> Result.traverse(road -> roadWithHeight(circuit, kept, road))
+            areas <- laid#areas |> Result.traverse(area -> areaWithHeight(circuit, kept, none, area));
+            roads <- laid#lines |> Result.traverse(road -> roadsWithHeight(circuit, kept, none, road#kind, walkedIn(laid, road)))
         ) yield {
             extent = laid#extent,
             surveyedAt = laid#surveyedAt,
             areas = areas,
-            lines = roads,
+            lines = List.flatten(roads),
             elevation = Some(kept#dataset)
         }
 
-    def heightAt(circuit: Circuit, kept: Elevation.Kept, at: Place): Result[String, Float64] =
+    /// The height kept for a place, or nothing where the source holds none.
+    def heightAt(circuit: Circuit, kept: Elevation.Kept, none: Set[String], at: Place): Result[String, Option[Float64]] =
         match Elevation.heightAt(kept, at) {
-            case Some(metres) => Ok(metres)
+            case Some(metres) => Ok(Some(metres))
+            case None if Set.memberOf(Elevation.keyOf(at), none) => Ok(None)
             case None => Err(
                 "${circuit#word}: the kept surroundings elevation holds no height for ${Elevation.keyOf(at)}; run `surroundings-elevation ${circuit#word} --fetch` again"
             )
         }
 
-    def areaWithHeight(circuit: Circuit, kept: Elevation.Kept, area: Area): Result[String, Area] =
+    def areaWithHeight(circuit: Circuit, kept: Elevation.Kept, none: Set[String], area: Area): Result[String, Area] =
         match representative(area) {
             case None => Err("${circuit#word}: an area has no ring to sample")
             case Some(at) =>
-                heightAt(circuit, kept, at) |> Result.map(metres -> {
+                heightAt(circuit, kept, none, at) |> Result.map(height -> {
                     kind = area#kind,
                     ring = area#ring,
-                    elevation = Some(List.repeat(List.length(area#ring), metres))
+                    elevation = Option.map(List.repeat(List.length(area#ring)), height)
                 })
         }
 
-    def roadWithHeight(circuit: Circuit, kept: Elevation.Kept, road: Road): Result[String, Road] =
-        let line = roadPlacesOf(road);
+    /// A walked road as its stretches with heights and without, in order: one road where the
+    /// source holds a height all along it, or none.
+    def roadsWithHeight(circuit: Circuit, kept: Elevation.Kept, none: Set[String], kind: String, line: List[Place]): Result[String, List[Road]] =
         if (List.length(line) < 2)
             Err("${circuit#word}: a road has fewer than two positions after walking")
         else
-            line |> Result.traverse(at -> heightAt(circuit, kept, at)) |> Result.map(heights -> {
-                kind = road#kind,
-                line = line,
-                elevation = Some(heights)
-            })
+            line
+                |> Result.traverse(at -> heightAt(circuit, kept, none, at) |> Result.map(height -> (at, height)))
+                |> Result.map(walked -> stretches(kind, walked))
+
+    /// A line cut where its heights begin and end. A segment has heights where both its ends
+    /// do, and neighbouring stretches share the position they meet at, so the road is drawn
+    /// unbroken and a stretch cut again is itself.
+    pub def stretches(kind: String, walked: List[(Place, Option[Float64])]): List[Road] =
+        let high = segment -> match segment { case ((_, a), (_, b)) => Option.nonEmpty(a) and Option.nonEmpty(b) };
+        let segments = List.zip(walked, List.drop(1, walked));
+        let runs = List.foldRight((segment, acc) -> match acc {
+            case (first :: rest) :: more if high(first) == high(segment) => (segment :: first :: rest) :: more
+            case _                                                       => (segment :: Nil) :: acc
+        }, Nil, segments);
+        runs |> List.filterMap(one -> match one {
+            case Nil => None
+            case first :: _ =>
+                let ends = fst(first) :: List.map(snd, one);
+                Some({
+                    kind = kind,
+                    line = List.map(fst, ends),
+                    elevation = if (high(first)) Some(List.filterMap(snd, ends)) else None
+                })
+        })
 
     // ---------------------------------------------------------------- the plan
 
@@ -158,6 +191,10 @@ pub mod Surroundings.Height {
         "${circuit#word}: ${plan#places} places, ${plan#missing} missing, ${plan#kept} kept" ::
         "${circuit#word}: ${dataset#name}" ::
         "${circuit#word}: ${requestLine}" :: Nil
+
+    def withoutLines(circuit: Circuit, without: List[Place]): List[String] =
+        if (List.isEmpty(without)) Nil
+        else "${circuit#word}: ${List.length(without)} more places its source holds no height at" :: Nil
 
     /// Refuse a fetch before its first request when its estimated request count is
     /// over the reader's limit. The estimate deliberately excludes retries; the
@@ -334,26 +371,27 @@ pub mod Surroundings.Height {
                             case None => Outcome.Failed("${circuit#word}: no elevation source is authored for this circuit")
                             case Some(source) =>
                                 let dataset = Elevation.datasetOf(source);
+                                let none = have#without |> List.map(Elevation.keyOf) |> List.toSet;
                                 let wanted = places(laid);
-                                let plan = planOf(wanted, have, source);
+                                let plan = planOf(List.filter(at -> not Set.memberOf(Elevation.keyOf(at), none), wanted), have#samples, source);
                                 if (asked#plan)
-                                    Outcome.Done(planLines(circuit, plan))
+                                    Outcome.Done(List.append(planLines(circuit, plan), withoutLines(circuit, have#without)))
                                 else if (asked#fetch)
                                     match checkRequestLimit(circuit, plan, asked#maxRequests) {
                                         case Err(problem) => Outcome.Failed(problem)
                                         case Ok(_) =>
                                             reportProgress(circuit, plan#places, plan#kept, plan#kept, true);
-                                            let keeping = samples -> {
-                                                keep(circuit, dataset, samples)
-                                                    |> Result.map(_ -> reportProgress(circuit, plan#places, List.length(samples), plan#kept, false))
+                                            let keeping = found -> {
+                                                keep(circuit, dataset, found)
+                                                    |> Result.map(_ -> reportProgress(circuit, plan#places, List.length(found#samples), plan#kept, false))
                                             };
-                                            match Elevation.gatheredForSource(source, wanted, have, keeping) {
+                                            match Elevation.gatheredAroundForSource(source, wanted, have, keeping) {
                                                 case Err(problem) => Outcome.Failed("${circuit#word}: ${problem}")
-                                                case Ok(samples) =>
-                                                    match keep(circuit, dataset, samples) {
+                                                case Ok(found) =>
+                                                    match keep(circuit, dataset, found) {
                                                         case Err(problem) => Outcome.Failed("${circuit#word}: ${problem}")
                                                         case Ok(_) =>
-                                                            match finish(circuit, laid, dataset, samples, asked#write) {
+                                                            match finish(circuit, laid, dataset, found, asked#write) {
                                                                 case Err(problem) => Outcome.Failed(problem)
                                                                 case Ok(line) => Outcome.Done(line :: Nil)
                                                             }
@@ -361,7 +399,7 @@ pub mod Surroundings.Height {
                                             }
                                     }
                                 else
-                                    match have {
+                                    match have#samples {
                                         case Nil => Outcome.Done("${circuit#word}: no kept surroundings elevation yet — asking a source is `--fetch`'s" :: Nil)
                                         case _ =>
                                             match finish(circuit, laid, dataset, have, asked#write) {
@@ -397,26 +435,26 @@ pub mod Surroundings.Height {
     /// Read the separate surroundings cache, then reuse the lap's samples asked at
     /// the same places. A malformed file is refused, rather than being mistaken for
     /// an empty cache and causing a full fetch.
-    def readCache(circuit: Circuit): Result[String, List[Elevation.Sample]] \ IO =
+    def readCache(circuit: Circuit): Result[String, Elevation.Found] \ IO =
         match Circuit.surroundingsSource(circuit) {
-            case None => Ok(Nil)
+            case None => Ok({samples = Nil, without = Nil})
             case Some(source) =>
                 let dataset = Elevation.datasetOf(source);
                 forM(
                     surrounding <- readSurroundingCache(circuit, dataset);
                     course <- readCourseCache(circuit, dataset)
-                ) yield mergeSamples(surrounding, course)
+                ) yield {samples = mergeSamples(surrounding#samples, course), without = surrounding#without}
         }
 
-    def readSurroundingCache(circuit: Circuit, dataset: Elevation.Dataset): Result[String, List[Elevation.Sample]] \ IO =
+    def readSurroundingCache(circuit: Circuit, dataset: Elevation.Dataset): Result[String, Elevation.Found] \ IO =
         let at = Circuit.keptSurroundingsElevation(circuit);
         match Util.Files.exists(at) {
             case Err(problem) => Err("${at}: ${problem}")
-            case Ok(false) => Ok(Nil)
+            case Ok(false) => Ok({samples = Nil, without = Nil})
             case Ok(true) =>
                 Cli.Errors.readFile(at)
                     |> Result.mapErr(problem -> "${problem}")
-                    |> Result.flatMap(text -> Elevation.keptFromText(dataset, text))
+                    |> Result.flatMap(text -> Elevation.foundFromText(dataset, text))
                     |> Result.mapErr(problem -> "the kept surroundings elevation ${at} is malformed: ${problem}; repair or remove it before `--fetch`")
         }
 
@@ -444,15 +482,16 @@ pub mod Surroundings.Height {
         let askedThere = sample -> Elevation.keyOf(Surroundings.Lay.roundPlace(sample#place)) == Elevation.keyOf(sample#place);
         walk(List.append(primary, List.filter(askedThere, secondary)), Set.empty(), Nil)
 
-    def keep(circuit: Circuit, dataset: Elevation.Dataset, samples: List[Elevation.Sample]): Result[String, Unit] \ IO =
-        Cli.Errors.writeFileAtomic(Circuit.keptSurroundingsElevation(circuit), Elevation.written(dataset, samples))
+    def keep(circuit: Circuit, dataset: Elevation.Dataset, found: Elevation.Found): Result[String, Unit] \ IO =
+        Cli.Errors.writeFileAtomic(Circuit.keptSurroundingsElevation(circuit), Elevation.writtenFound(dataset, found))
             |> Result.mapErr(problem -> "${problem}")
 
-    def keptOf(dataset: Elevation.Dataset, samples: List[Elevation.Sample]): Elevation.Kept =
+    def keptOf(dataset: Elevation.Dataset, found: Elevation.Found): Elevation.Kept =
         {
             dataset = dataset,
-            samples = samples,
-            heights = samples |> List.map(each -> (Elevation.keyOf(each#place), each#metres)) |> List.toMap
+            samples = found#samples,
+            without = found#without,
+            heights = found#samples |> List.map(each -> (Elevation.keyOf(each#place), each#metres)) |> List.toMap
         }
 
     /// Reapply the surrounding cache to a freshly laid answer. The ordinary surroundings
@@ -466,7 +505,7 @@ pub mod Surroundings.Height {
             case Some(source) =>
                 let dataset = Elevation.datasetOf(source);
                 readSurroundingCache(circuit, dataset) |> Result.flatMap(have ->
-                    if (List.isEmpty(have))
+                    if (List.isEmpty(have#samples))
                         Err("${circuit#word}: the published surroundings have heights, but no surrounding cache covers this answer; run `surroundings-elevation ${circuit#word} --fetch` first")
                     else
                         apply(circuit, laid, keptOf(dataset, have))
@@ -475,10 +514,14 @@ pub mod Surroundings.Height {
 
     /// Both the cache and the published GeoJSON are replaced by atomic rename when
     /// `write` is set, so a failed write cannot expose a partially written file.
-    def finish(circuit: Circuit, laid: Surroundings, dataset: Elevation.Dataset, samples: List[Elevation.Sample], write: Bool): Result[String, String] \ IO =
-        let kept = keptOf(dataset, samples);
-        let current = currentSamples(laid, kept);
-        let count = List.length(current);
+    def finish(circuit: Circuit, laid: Surroundings, dataset: Elevation.Dataset, found: Elevation.Found, write: Bool): Result[String, String] \ IO =
+        let kept = keptOf(dataset, found);
+        let current = currentFound(laid, kept);
+        let count = List.length(current#samples);
+        let lacking = match List.length(current#without) {
+            case 0    => ""
+            case none => ", and none at ${none} places its source leaves out"
+        };
         Surroundings.Height.apply(circuit, laid, kept) |> Result.flatMap(heighted -> {
             let at = Circuit.surroundingsOf(circuit);
             let text = Surroundings.File.file(heighted);
@@ -486,15 +529,20 @@ pub mod Surroundings.Height {
                 forM(
                     _ <- keep(circuit, dataset, current);
                     _ <- Cli.Errors.writeFileAtomic(at, text) |> Result.mapErr(problem -> "${problem}")
-                ) yield "${circuit#word}: ${count} surroundings heights written at ${at}"
+                ) yield "${circuit#word}: ${count} surroundings heights written at ${at}${lacking}"
             else
-                Ok("${circuit#word}: ${count} surroundings heights ready at ${at} — `--write` lays them")
+                Ok("${circuit#word}: ${count} surroundings heights ready at ${at} — `--write` lays them${lacking}")
         })
 
     /// The samples used by this drawing, in its sampling order. In particular, a cache
     /// merged with lap samples does not carry unrelated lap places into the surroundings
     /// cache when an offline `--write` is requested.
-    def currentSamples(laid: Surroundings, kept: Elevation.Kept): List[Elevation.Sample] =
+    def currentFound(laid: Surroundings, kept: Elevation.Kept): Elevation.Found =
         let byKey = kept#samples |> List.map(each -> (Elevation.keyOf(each#place), each)) |> List.toMap;
-        places(laid) |> List.filterMap(at -> Map.get(Elevation.keyOf(at), byKey))
+        let none = kept#without |> List.map(Elevation.keyOf) |> List.toSet;
+        let wanted = places(laid);
+        {
+            samples = List.filterMap(at -> Map.get(Elevation.keyOf(at), byKey), wanted),
+            without = List.filter(at -> Set.memberOf(Elevation.keyOf(at), none), wanted)
+        }
 }

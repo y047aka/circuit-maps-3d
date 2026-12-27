@@ -168,8 +168,10 @@ pub mod Surroundings.File {
         }
 
     /// A feature's heights, aligned by index with its positions. A height array without
-    /// a collection dataset, or a dataset without heights on every feature, is refused
-    /// by `heightsAgree` below rather than silently drawing a partial elevation.
+    /// a collection dataset, or a dataset no feature carries heights of, is refused by
+    /// `heightsAgree` below. A feature without heights beside others with them stands where
+    /// the dataset holds none; that it is so is held by laying the kept samples again
+    /// (`Surroundings.checked`).
     def heightsAt(props: Map[String, Json], expected: Int32): Result[String, Option[List[Float64]]] =
         match Map.get("elevation_m", props) {
             case None => Ok(None)
@@ -235,8 +237,8 @@ pub mod Surroundings.File {
                 else
                     Ok(())
             case Some(_) =>
-                if (List.exists(each -> Option.isEmpty(each), all))
-                    Err("the collection carries an elevation dataset but a feature has no elevation_m")
+                if (List.forAll(each -> Option.isEmpty(each), all))
+                    Err("the collection carries an elevation dataset but no feature has elevation_m")
                 else
                     Ok(())
         }

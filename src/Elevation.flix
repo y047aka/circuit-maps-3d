@@ -155,13 +155,23 @@ pub mod Elevation {
 
     /// A batch of samples, including the samples answered before a failure. Keeping the
     /// partial answer is what lets a later run ask only for the places still missing.
+    ///
+    /// `without` is the places the source answered it holds no height at, where it was
+    /// asked by a reading that leaves them out rather than stopping at the first.
     pub type alias SampleBatch = {
         samples = List[Sample],
+        without = List[Place],
         problem = Option[String]
     }
 
+    /// What is known of some places: the heights, and the places the source holds none at.
+    pub type alias Found = {
+        samples = List[Sample],
+        without = List[Place]
+    }
+
     pub def sampleOutcome(problem: Option[String], samples: List[Sample]): SampleBatch =
-        {samples = samples, problem = problem}
+        {samples = samples, without = Nil, problem = problem}
 
     pub def sampleBatch(samples: List[Sample]): SampleBatch =
         sampleOutcome(None, samples)
@@ -170,10 +180,11 @@ pub mod Elevation {
         sampleOutcome(Some(problem), samples)
 
     /// The kept samples, read: as they are kept, and their heights by the degrees they
-    /// were asked at.
+    /// were asked at. `without` is the degrees the source answered it holds no height at.
     pub type alias Kept = {
         dataset = Dataset,
         samples = List[Sample],
+        without = List[Place],
         heights = Map[String, Float64]
     }
 
@@ -244,13 +255,21 @@ pub mod Elevation {
     /// The kept file as it is written: what the source says of itself, then one sample
     /// per line, in the order the places were asked in.
     pub def written(dataset: Dataset, samples: List[Sample]): String =
+        writtenFound(dataset, {samples = samples, without = Nil})
+
+    /// The same with the places the source holds no height at, where there are any, so
+    /// that they are told apart from places it was never asked for.
+    pub def writtenFound(dataset: Dataset, found: Found): String =
         let attribution = match dataset#attribution {
             case Some(sentence) => "\"attribution\": ${Geometry.Write.text(sentence)}, "
             case None           => ""
         };
         let head = "{\"source\": ${Geometry.Write.text(dataset#name)}, \"license\": ${Geometry.Write.text(dataset#license)}, ${attribution}\"datum\": ${Geometry.Write.text(dataset#datum)}, \"service\": ${Geometry.Write.text(dataset#service)}, \"samples\": [\n";
-        let lines = List.map(sampleLine, samples) |> String.intercalate(",\n");
-        "${head}${lines}\n]}\n"
+        let lines = List.map(sampleLine, found#samples) |> String.intercalate(",\n");
+        let without =
+            if (List.isEmpty(found#without)) ""
+            else ", \"without\": [\n${List.map(keyOf, found#without) |> String.intercalate(",\n")}\n]";
+        "${head}${lines}\n]${without}}\n"
 
     def sampleLine(sample: Sample): String =
         let n = Geometry.Write.number;
@@ -268,10 +287,12 @@ pub mod Elevation {
                     license <- wordAt("license", root);
                     datum   <- wordAt("datum", root);
                     service <- wordAt("service", root);
-                    samples <- samplesAt(root)
+                    samples <- samplesAt(root);
+                    without <- withoutAt(root)
                 ) yield {
                     dataset = {name = name, license = license, attribution = Geometry.word("attribution", root), datum = datum, service = service},
                     samples = samples,
+                    without = without,
                     heights = samples |> List.map(each -> (keyOf(each#place), each#metres)) |> List.toMap
                 }
             case Ok(_) => Err("the kept elevation is no JSON object")
@@ -286,6 +307,13 @@ pub mod Elevation {
                 List.zip(List.range(1, Vector.length(items) + 1), Vector.toList(items))
                     |> Result.traverse(pair -> match pair { case (at, json) => keptSample(at, json) })
             case _ => Err("the kept elevation holds no samples")
+        }
+
+    def withoutAt(root: Map[String, Json]): Result[String, List[Place]] =
+        match Map.get("without", root) {
+            case None                     => Ok(Nil)
+            case Some(Json.JArray(items)) => Geometry.places("the kept elevation's without", Vector.toList(items))
+            case Some(_)                  => Err("the kept elevation's without is no list")
         }
 
     def keptSample(at: Int32, json: Json): Result[String, Sample] =
@@ -336,6 +364,47 @@ pub mod Elevation {
         };
         go(batches(step, wanting), kept)
             |> Result.map(all -> List.filterMap(at -> Map.get(keyOf(at), all), places))
+
+    /// Whether a source's model is known to leave part of a circuit's surroundings out, so
+    /// that they are drawn without a height there. A lap is never read so: a place on it
+    /// without a height stops the run whatever the source.
+    ///
+    /// Regione Emilia-Romagna's model stops short of a third of the box round Imola.
+    pub def leavesOut(source: Source): Bool = match source {
+        case Source.EmiliaRomagnaDtm => true
+        case _                       => false
+    }
+
+    /// `gathered`, going on past the places the source holds no height at. They are handed
+    /// to `keep` beside the samples, and are not asked for again.
+    pub def gatheredAround(places: List[Place], have: Found, step: Int32, sample: List[Place] -> SampleBatch \ ef1, keep: Found -> Result[String, Unit] \ ef2): Result[String, Found] \ ef1 + ef2 =
+        let start = {
+            held = have#samples |> List.map(each -> (keyOf(each#place), each)) |> List.toMap,
+            none = have#without |> List.map(keyOf) |> List.toSet
+        };
+        let found = known -> {
+            samples = List.filterMap(at -> Map.get(keyOf(at), known#held), places),
+            without = List.filter(at -> Set.memberOf(keyOf(at), known#none), places)
+        };
+        def go(steps, known) = match steps {
+            case Nil => Ok(found(known))
+            case some :: more =>
+                let batch = sample(some);
+                let now = {
+                    held = List.foldLeft((acc, each) -> Map.insert(keyOf(each#place), each, acc), known#held, batch#samples),
+                    none = List.foldLeft((acc, at) -> Set.insert(keyOf(at), acc), known#none, batch#without)
+                };
+                match (keep(found(now)), batch#problem) {
+                    case (Err(problem), _) => Err(problem)
+                    case (_, Some(problem)) =>
+                        let told = found(now);
+                        let count = List.length(told#samples) + List.length(told#without);
+                        Err("${problem} (${count} of ${List.length(places)} places are answered: `--fetch` again asks for the rest)")
+                    case (_, None) => go(more, now)
+                }
+        };
+        let wanting = List.filter(at -> not (Map.memberOf(keyOf(at), start#held) or Set.memberOf(keyOf(at), start#none)), places);
+        go(batches(step, wanting), start)
 
     /// São Paulo calculates many places from one set of tiles. Its source can therefore
     /// checkpoint before each further tile, while this IO-specific loop keeps the ordinary
@@ -438,6 +507,14 @@ pub mod Elevation {
             case Source.EmiliaRomagnaDtm => Elevation.ArcGis.samplePartial(datasetOf(source)#service, "RER DTM 2022", places)
             case Source.PmspLidar2017    => Elevation.Pmsp.samplePartial(Elevation.Pmsp.radii(), places)
             case Source.PmspLidar2017Wide => Elevation.Pmsp.samplePartial(Elevation.Pmsp.wideRadii(), places)
+        }
+
+    /// The same of a source that leaves some places out, which are told and not refused.
+    /// Regione Emilia-Romagna's is asked along with Imola's finish line, which it holds.
+    def askAround(source: Source, places: List[Place]): SampleBatch \ { IO, Net.Https.Https } =
+        match source {
+            case Source.EmiliaRomagnaDtm => Elevation.ArcGis.sampleAround(datasetOf(source)#service, "RER DTM 2022", {lon = 11.7168418, lat = 44.3440472}, places)
+            case _                       => ask(source, places)
         }
 
     /// How many times a request is asked before the run gives up: a source answers 504
@@ -594,6 +671,15 @@ pub mod Elevation {
                 gathered(places, have, stepOf(source), some -> ask(source, some), keep)
         })
 
+    /// The same for a circuit's surroundings, which go on without the heights a source
+    /// that leaves some out (`leavesOut`) does not hold.
+    pub def gatheredAroundForSource(source: Source, places: List[Place], have: Found, keep: Found -> Result[String, Unit] \ IO): Result[String, Found] \ {IO, Clock} =
+        if (leavesOut(source))
+            Service.paced(() -> gatheredAround(places, have, stepOf(source), some -> askAround(source, some), keep))
+        else
+            gatheredForSource(source, places, have#samples, samples -> keep({samples = samples, without = Nil}))
+                |> Result.map(samples -> {samples = samples, without = Nil})
+
     /// The kept answer and the map's figures, which every survey of the circuit is laid
     /// from.
     def keptInputs(circuit: Circuit): Result[String, (String, Circuit.Figures)] \ IO =
@@ -627,7 +713,13 @@ pub mod Elevation {
     /// Read the samples a kept file offers for `dataset`. A malformed file is an error,
     /// never an empty dataset: callers must not turn damage into a fresh full fetch.
     pub def keptFromText(dataset: Dataset, text: String): Result[String, List[Sample]] =
-        read(text) |> Result.map(kept -> if (kept#dataset#service == dataset#service) kept#samples else Nil)
+        foundFromText(dataset, text) |> Result.map(found -> found#samples)
+
+    /// The same with the places the source holds no height at.
+    pub def foundFromText(dataset: Dataset, text: String): Result[String, Found] =
+        read(text) |> Result.map(kept ->
+            if (kept#dataset#service == dataset#service) {samples = kept#samples, without = kept#without}
+            else {samples = Nil, without = Nil})
 
     /// The samples a circuit keeps of `dataset`: none where it keeps no file, or one read
     /// off another service, whose heights are not to stand among this one's. A malformed

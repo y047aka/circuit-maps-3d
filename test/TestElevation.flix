@@ -68,6 +68,49 @@ pub mod TestElevation {
         Assert.assertEq(expected = 154.8 :: Nil, List.map(each -> each#metres, read#samples));
         Assert.assertTrue(String.contains({substr = "holds no height"}, Option.getWithDefault("", read#problem)))
 
+    /// Asked round a circuit, a place without a height is told and passed, whether the
+    /// answer says so or leaves the place out; but only an answer holding the anchor's
+    /// height is taken to say so.
+    @Test
+    def testAnArcGisModelsHolesAreToldRoundACircuit(): Unit \ Assert =
+        let anchor = {lon = 11.7, lat = 44.3};
+        let read = samples -> Elevation.ArcGis.samplesAround("RER", anchor, places(), answer(samples));
+        let told = batch -> (batchMetres(batch), List.map(Elevation.keyOf, batch#without), batch#problem);
+        Assert.assertTrue(told(read(sample(0, "154.8") :: sample(1, "NoData") :: sample(2, "40.2") :: Nil)) == (154.8 :: Nil, "[-97.64,30.13]" :: Nil, None));
+        Assert.assertTrue(told(read(sample(2, "40.2") :: sample(0, "154.8") :: Nil)) == (154.8 :: Nil, "[-97.64,30.13]" :: Nil, None));
+        let unsure = read(sample(0, "154.8") :: Nil);
+        Assert.assertTrue(List.isEmpty(unsure#samples) and List.isEmpty(unsure#without) and Option.nonEmpty(unsure#problem))
+
+    @Test
+    def testPlacesASourceLeavesOutAreKeptAndNotAskedAgain(): Unit \ Assert =
+        let at = List.map(i -> {lon = Int32.toFloat64(i), lat = 0.0}, List.range(0, 6));
+        let have = {samples = {place = {lon = 0.0, lat = 0.0}, metres = 1.0, resolution = 1.0} :: Nil, without = {lon = 1.0, lat = 0.0} :: Nil};
+        let odd = (place: Place) -> place#lon == 3.0 or place#lon == 5.0;
+        let (outcome, asked) = region rc {
+            let asked: Ref[List[Float64], rc] = Ref.fresh(rc, Nil);
+            let outcome = Elevation.gatheredAround(at, have, 2, some -> {
+                Ref.put(List.append(Ref.get(asked), List.map(place -> place#lon, some)), asked);
+                {
+                    samples = List.filter(place -> not odd(place), some) |> List.map(place -> {place = place, metres = 2.0, resolution = 1.0}),
+                    without = List.filter(odd, some),
+                    problem = None
+                }
+            }, _ -> Ok(()));
+            (outcome, Ref.get(asked))
+        };
+        Assert.assertEq(expected = 2.0 :: 3.0 :: 4.0 :: 5.0 :: Nil, asked);
+        match outcome {
+            case Err(problem) => Assert.assertTrueWithMsg(false, problem)
+            case Ok(found) =>
+                Assert.assertEq(expected = 0.0 :: 2.0 :: 4.0 :: Nil, List.map(each -> each#place#lon, found#samples));
+                Assert.assertEq(expected = 1.0 :: 3.0 :: 5.0 :: Nil, List.map(place -> place#lon, found#without));
+                // Written and read back, the two are still told apart.
+                match Elevation.read(Elevation.writtenFound(Elevation.datasetOf(Elevation.Source.EmiliaRomagnaDtm), found)) {
+                    case Err(problem) => Assert.assertTrueWithMsg(false, problem)
+                    case Ok(kept)     => Assert.assertEq(expected = List.map(Elevation.keyOf, found#without), List.map(Elevation.keyOf, kept#without))
+                }
+        }
+
     @Test
     def testAPartialIgnAnswerKeepsTheOtherHeights(): Unit \ Assert =
         let read = Elevation.Geopf.samplesPartial(places(), "{\"elevations\": [52.92, -99999]}");
